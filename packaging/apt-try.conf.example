@@ -1,0 +1,15 @@
+# apt-try configuration - copy to /etc/apt-try.conf
+[apt-try]
+# Default trial length in days when --days is not given.
+default_days = 7
+
+[notify]
+# Expiry warning (24h before) and after-purge notices.
+# Secrets live ONLY in this file - keep it root-readable.
+# email = you@example.com
+# smtp_host = localhost
+# smtp_port = 25
+# smtp_from = apt-try@localhost
+# webhook_url = https://example.com/hook
+# telegram_bot_token = 123456:ABC-DEF
+# telegram_chat_id = 123456789

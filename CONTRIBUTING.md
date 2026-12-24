@@ -9,7 +9,7 @@ tool. No dependencies, no build step.
 git clone https://github.com/shuvo-halder/apt-try
 cd apt-try
 make test        # stubbed apt-get/apt-mark/dpkg-query, no root needed
-make deb         # build dist/apt-try_0.1.0_all.deb
+make deb         # build dist/apt-try_0.3.0_all.deb
 ```
 
 ## Ground rules
@@ -29,6 +29,21 @@ make deb         # build dist/apt-try_0.1.0_all.deb
 `apt-try.py` — `Context` (root/state/runner/clock injection for
 tests), state load/save (atomic), apt queries, `cmd_*` functions,
 argparse CLI. Tests stub the runner, so they never touch real apt.
+
+## Testing notes
+
+- The stub runner in `tests/test_apt_try.py` fakes
+  apt-get/apt-mark/dpkg-query/apt-cache/systemctl; add stub behavior
+  there rather than shelling out.
+- Safety changes (purge set, guards, keep semantics) need a test
+  proving nothing outside the trial set is removed.
+- Packaging changes: build the .deb and inspect it
+  (`dpkg-deb -I/-c dist/*.deb`, maintainer scripts with
+  `dpkg-deb --ctrl-tarfile`). Completions must pass `bash -n` /
+  `zsh -n`.
+- README, man page and `debian/changelog` move with behavior changes;
+  version lives in `apt-try.py`, `Makefile`, `packaging/build-deb.sh`,
+  the man page header and the changelog.
 
 ## Pull requests
 

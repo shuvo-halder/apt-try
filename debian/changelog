@@ -1,3 +1,35 @@
+apt-try (0.3.0) unstable; urgency=medium
+
+  * history command: install/keep/extend/expire/purge events in
+    /var/lib/apt-try/history.jsonl (cap 500), --json and -n.
+  * doctor command: state/installed/manual/shield/timer drift
+    report, --fix repairs shield/timer and drops dead trials.
+  * install --dry-run preview (would-install set + size) and
+    --remove-only trials (configs kept on expiry).
+  * list shows trial installed size and advisory usage hints
+    (binary atime, enabled service); never auto-keeps.
+  * Bash/zsh completions, logrotate entry, prerm/postrm cleanup
+    (remove keeps state/history/config/log, purge deletes them).
+  * README sample session/FAQ/uninstall/CI badge, man EXAMPLES,
+    exit codes, FILES and environment; issue templates.
+
+ -- Shuvo Halder <shuvo.halder1331@gmail.com>  Thu, 24 Dec 2026 16:00:00 +0600
+
+apt-try (0.2.0) unstable; urgency=medium
+
+  * Purge safety: reverse-dependency + simulate guards, protected
+    packages marked manual; keep keeps trial deps; essential/system
+    package guard (--force to override).
+  * extend command (--days / --until).
+  * /etc/apt-try.conf: default_days + [notify] email/webhook/telegram
+    (24h expiry warning once, after-purge notice); timer OnFailure
+    unit + /var/log/apt-try.log.
+  * Partial install recorded as trial (or --rollback-on-fail),
+    per-trial error isolation, dpkg --audit pre-check, virtual
+    package keep, rc-state config purge, state type validation.
+
+ -- Shuvo Halder <shuvo.halder1331@gmail.com>  Thu, 24 Dec 2026 15:45:00 +0600
+
 apt-try (0.1.0) unstable; urgency=medium
 
   * Initial release: trial installs with deadline, keep/list/check/remove,

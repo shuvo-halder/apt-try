@@ -1,0 +1,72 @@
+#compdef apt-try
+# zsh completion for apt-try
+
+_apt-try_trials() {
+    local -a trials
+    trials=(${(f)"$(apt-try --json list 2>/dev/null | grep -o '"requested": \[[^]]*\]' | grep -o '"[a-z0-9][a-z0-9+.-]*"' | tr -d '"' | sort -u)"})
+    _describe 'trial package' trials
+}
+
+_apt-try() {
+    local -a commands
+    commands=(
+        'install:trial-install packages'
+        'keep:keep trial packages permanently'
+        'extend:extend a trial deadline'
+        'list:list active trials'
+        'status:list active trials'
+        'check:purge expired trials'
+        'remove:purge a trial now'
+        'history:show past trial events'
+        'doctor:check state/shield/timer consistency'
+    )
+    _arguments -C \
+        '--root[operate on a mounted rootfs]:path:_files -/' \
+        '--json[JSON output]' \
+        '--version[show version]' \
+        '--help[show help]' \
+        '1:command:->cmd' \
+        '*::arg:->args'
+    case $state in
+        cmd)
+            _describe 'command' commands
+            ;;
+        args)
+            case $words[1] in
+                install)
+                    _arguments \
+                        '--days[trial length in days]:days:' \
+                        '--no-timer[do not install the systemd timer]' \
+                        '--force[allow essential/system packages]' \
+                        '--rollback-on-fail[purge partial install on failure]' \
+                        '--dry-run[preview would-install set and size]' \
+                        '--remove-only[keep config files on expiry]' \
+                        '*:package:_deb_packages avail'
+                    ;;
+                keep)
+                    _arguments '*:trial package:_apt-try_trials'
+                    ;;
+                extend)
+                    _arguments \
+                        '--days[extend by days]:days:' \
+                        '--until[extend until date]:date:' \
+                        '1:trial package:_apt-try_trials'
+                    ;;
+                check)
+                    _arguments '--dry-run[show purge set only]' '--yes[do not ask]'
+                    ;;
+                remove)
+                    _arguments '--yes[do not ask]' '1:trial package:_apt-try_trials'
+                    ;;
+                history)
+                    _arguments '-n[show last N events]:count:'
+                    ;;
+                doctor)
+                    _arguments '--fix[repair shield, timer units, dead trials]'
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_apt-try "$@"

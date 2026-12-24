@@ -1,0 +1,11 @@
+#!/bin/sh
+# apt-try prerm: stop the daily expiry timer before removal.
+set -e
+case "$1" in
+    remove|deconfigure)
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl disable --now apt-try.timer >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+exit 0

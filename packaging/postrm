@@ -1,0 +1,27 @@
+#!/bin/sh
+# apt-try postrm.
+#   remove: delete timer/service units, the NeverAutoRemove shield and
+#           the logrotate entry. State, history, config and log are
+#           KEPT (reinstalling apt-try resumes existing trials -
+#           note the shield is gone until apt-try next syncs it, so
+#           avoid `apt autoremove` in between, or `apt-try keep`
+#           anything you want to keep before removing apt-try).
+#   purge:  additionally delete state/history, config and log.
+set -e
+case "$1" in
+    remove|purge)
+        rm -f /etc/systemd/system/apt-try.service \
+              /etc/systemd/system/apt-try.timer \
+              /etc/systemd/system/apt-try-failure.service \
+              /etc/apt/apt.conf.d/99apt-try \
+              /etc/logrotate.d/apt-try
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+        fi
+        if [ "$1" = purge ]; then
+            rm -rf /var/lib/apt-try
+            rm -f /etc/apt-try.conf /var/log/apt-try.log
+        fi
+        ;;
+esac
+exit 0

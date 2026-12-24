@@ -1,4 +1,4 @@
-.TH APT-TRY 1 "December 2026" "apt-try 0.1.0" "User Commands"
+.TH APT-TRY 1 "December 2026" "apt-try 0.3.0" "User Commands"
 .SH NAME
 apt-try \- trial apt installs that auto-purge if you don't keep them
 .SH SYNOPSIS
@@ -15,34 +15,114 @@ Packages installed before the trial, and packages marked manual
 since, are never purged.
 .SH COMMANDS
 .TP
-.B install [\-\-days N] [\-\-no\-timer] <pkg...>
-Trial-install packages.
+.B install [\-\-days N] [\-\-no\-timer] [\-\-force] [\-\-rollback\-on\-fail] [\-\-dry\-run] [\-\-remove\-only] <pkg...>
+Trial-install packages. Essential/system packages are refused
+unless \-\-force. A partial install failure is recorded as a
+trial, or rolled back with \-\-rollback\-on\-fail.
+\-\-dry\-run previews the would-install set and installed size and
+installs nothing. \-\-remove\-only makes expiry remove packages
+but keep their config files instead of purging.
 .TP
 .B keep <pkg...>
-Keep trial packages permanently (mark manual).
+Keep trial packages permanently (mark manual). Keeping a requested
+package keeps its whole trial set, including dependencies.
+.TP
+.B extend [\-\-days N | \-\-until YYYY\-MM\-DD] <pkg>
+Extend a trial deadline.
 .TP
 .B list | status
-List active trials and days left.
+List active trials: days left, installed size, expiry mode, and
+advisory usage hints (binary accessed since the trial started, or a
+same-named service enabled). Hints never auto-keep a trial.
 .TP
 .B check [\-\-dry\-run] [\-\-yes]
 Purge expired trials. The timer runs this daily with \-\-yes.
+Sends a 24h-before-expiry warning and after-purge notice if
+[notify] is configured. Purge never removes packages outside the
+trial set (reverse-dependency and simulate guards).
 .TP
 .B remove [\-\-yes] <pkg>
 Purge a trial now.
+.TP
+.B history [\-n N]
+Show past install/keep/extend/expire/purge events (default last 20).
+.TP
+.B doctor [\-\-fix]
+Reconcile trial state against installed/manual packages, the
+NeverAutoRemove shield and the timer units; report drift.
+\-\-fix repairs the shield and timer units and drops dead trials.
+.SH EXAMPLES
+.TP
+.B sudo apt-try install \-\-dry\-run htop
+Preview what a trial of htop would install, and its size.
+.TP
+.B sudo apt-try install \-\-days 3 \-\-remove\-only nginx
+Three-day trial; on expiry nginx is removed but its config kept.
+.TP
+.B sudo apt-try keep htop
+Keep htop and everything its trial pulled in.
+.TP
+.B sudo apt-try extend nginx \-\-until 2027\-01\-15
+.TP
+.B apt-try \-\-json list
+Machine-readable trials (also \-\-json history, \-\-json doctor).
+.TP
+.B sudo apt-try doctor \-\-fix
+Repair shield/timer drift and drop dead trials.
+.SH EXIT STATUS
+.TP
+.B 0
+Success (doctor: no unfixable drift).
+.TP
+.B 1
+Partial failure: a purge/install failed, keep found nothing, or
+doctor found drift.
+.TP
+.B 2
+Usage or state error (invalid package name, corrupt state, root
+required, essential package refused).
 .SH FILES
 .TP
 .I /var/lib/apt-try/state.json
 Trial state (atomic writes, lock-protected).
 .TP
+.I /var/lib/apt-try/history.jsonl
+Event history, capped at 500 events.
+.TP
 .I /etc/apt/apt.conf.d/99apt-try
 NeverAutoRemove shield for trial packages (managed by apt-try).
 .TP
 .I /etc/systemd/system/apt-try.timer
-Daily expiry check.
+Daily expiry check (with apt-try.service and
+apt-try-failure.service).
+.TP
+.I /etc/apt-try.conf
+default_days and [notify] email/webhook/telegram settings.
+.TP
+.I /var/log/apt-try.log
+Check/purge log (also timer service output); rotated by
+/etc/logrotate.d/apt-try when installed from the .deb.
+.TP
+.I /usr/share/bash-completion/completions/apt-try
+.TP
+.I /usr/share/zsh/vendor-completions/_apt-try
+Shell completions.
 .SH ENVIRONMENT
 .TP
 .B APT_TRY_STATE
 Override the state file path.
+.TP
+.B APT_TRY_HISTORY
+Override the history file path.
+.TP
+.B APT_TRY_CONFIG
+Override the config file path.
+.TP
+.B APT_TRY_NOW
+Override the current time (epoch seconds; testing).
+.TP
+.B APT_TRY_NO_SUDO
+Do not re-exec with sudo for mutating commands.
 .SH AUTHOR
 Shuvo Halder <shuvo.halder1331@gmail.com>
 .SH SEE ALSO

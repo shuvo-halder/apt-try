@@ -20,12 +20,49 @@ class StubRunner:
         self.installed = set(installed)
         self.manual = set(manual)
         self.calls = []
+        self.rdepends = {}      # pkg -> set of installed reverse deps
+        self.meta = {}          # pkg -> (essential, priority)
+        self.audit = ""         # dpkg --audit output
+        self.install_fail = False
+        self.purge_fail = set()
+        self.rc = set()         # config-files state packages
+        self.simulate_remv_extra = []
+        self.sizes = {"htop": 200, "libnl-3-200": 824,
+                      "nginx": 1024, "nginx-common": 512}
+        self.services_enabled = set()
 
     def __call__(self, cmd):
         self.calls.append(cmd)
+        if cmd[:2] == ["systemctl", "is-enabled"]:
+            svc = cmd[2].removesuffix(".service")
+            if svc in self.services_enabled:
+                return 0, "enabled\n", ""
+            return 1, "disabled\n", ""
+        if cmd[:2] == ["dpkg-query", "-W"] and \
+                "Installed-Size" in cmd[-1]:
+            return 0, "".join(
+                f"{p} {self.sizes.get(p, 100)}\n"
+                for p in sorted(self.installed)), ""
         if cmd[:2] == ["dpkg-query", "-W"]:
-            return 0, "".join(f"installed {p}\n"
-                              for p in sorted(self.installed)), ""
+            return 0, ("".join(f"installed {p}\n"
+                               for p in sorted(self.installed))
+                       + "".join(f"config-files {p}\n"
+                                 for p in sorted(self.rc))), ""
+        if cmd[:2] == ["dpkg", "--audit"]:
+            return (1 if self.audit else 0), self.audit, ""
+        if cmd[:2] == ["apt-cache", "rdepends"]:
+            pkg = cmd[-1]
+            deps = sorted(self.rdepends.get(pkg, []))
+            return 0, pkg + "\nReverse Depends:\n" + "".join(
+                f"  {d}\n" for d in deps), ""
+        if cmd[:2] == ["apt-cache", "show"]:
+            out = ""
+            for p in cmd[3:]:
+                ess, pri = self.meta.get(p, ("no", "optional"))
+                out += (f"Package: {p}\nEssential: {ess}\n"
+                        f"Priority: {pri}\n"
+                        f"Installed-Size: {self.sizes.get(p, 100)}\n\n")
+            return 0, out, ""
         if cmd[:2] == ["apt-mark", "showmanual"]:
             return 0, "".join(p + "\n" for p in sorted(self.manual)), ""
         if cmd[:2] == ["apt-mark", "auto"]:
@@ -35,14 +72,41 @@ class StubRunner:
             self.manual |= set(cmd[3:])
             return 0, "", ""
         if cmd[:2] == ["apt-get", "install"]:
-            for p in cmd[4:]:
+            pkgs = [p for p in cmd[3:] if not p.startswith("-")]
+            if "--simulate" in cmd:
+                lines = []
+                for p in pkgs:
+                    if p not in self.installed:
+                        lines.append(f"Inst {p} (1.0 Debian:stable [amd64])")
+                    for d in DEPS.get(p, []):
+                        if d not in self.installed:
+                            lines.append(f"Inst {d} (1.0 Debian:stable [amd64])")
+                return 0, "\n".join(lines) + "\n", ""
+            for p in pkgs:
                 self.installed.add(p)
                 self.manual.add(p)
                 self.installed.update(DEPS.get(p, []))
+            if self.install_fail:
+                return 100, "", "E: simulated maintainer script failure"
             return 0, "", ""
         if cmd[:2] == ["apt-get", "purge"]:
-            self.installed -= set(cmd[4:])
-            self.manual -= set(cmd[4:])
+            pkgs = [p for p in cmd[2:] if not p.startswith("-")]
+            if "--simulate" in cmd:
+                return 0, "".join(f"Remv {p} [1.0]\n" for p in
+                                  pkgs + self.simulate_remv_extra), ""
+            if self.purge_fail & set(pkgs):
+                return 100, "", "E: simulated purge failure"
+            self.installed -= set(pkgs)
+            self.manual -= set(pkgs)
+            self.rc -= set(pkgs)
+            return 0, "", ""
+        if cmd[:2] == ["apt-get", "remove"]:
+            pkgs = [p for p in cmd[2:] if not p.startswith("-")]
+            if "--simulate" in cmd:
+                return 0, "".join(f"Remv {p} [1.0]\n" for p in pkgs), ""
+            self.installed -= set(pkgs)
+            self.manual -= set(pkgs)
+            self.rc |= set(pkgs)  # configs kept
             return 0, "", ""
         if cmd[:2] == ["apt-get", "autoremove"]:
             return 0, "", ""
@@ -86,9 +150,9 @@ class AptTryTest(unittest.TestCase):
         self.install_htop()
         self.assertEqual(apt_try.cmd_keep(self.ctx, ["htop"]), 0)
         self.assertIn("htop", self.stub.manual)
-        # dependency remains in trial until expiry
-        trials = self.ctx.load_state()["trials"]
-        self.assertEqual(trials[0]["installed"], ["libnl-3-200"])
+        # keeping a requested pkg keeps its trial deps too (whole trial)
+        self.assertIn("libnl-3-200", self.stub.manual)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
 
     def test_list_days_left(self):
         self.install_htop(days=7)
@@ -175,6 +239,261 @@ class AptTryTest(unittest.TestCase):
         t = self.ctx.load_state()["trials"][0]
         self.assertEqual(t["requested"], ["htop", "nginx"])
         self.assertIn("nginx-common", t["installed"])
+
+    # --- v0.2.0 ---------------------------------------------------------
+    def test_rdepends_parser(self):
+        out = "libx\nReverse Depends:\n  foo\n |bar\n  baz (= 1.0)\n"
+        self.assertEqual(apt_try.parse_rdepends(out),
+                         {"foo", "bar", "baz"})
+
+    def test_reverse_dep_protection(self):
+        self.install_htop()
+        self.stub.installed.add("myapp")  # installed later, needs dep
+        self.stub.rdepends["libnl-3-200"] = {"myapp", "htop"}
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertIn("libnl-3-200", self.stub.installed)  # protected
+        self.assertIn("libnl-3-200", self.stub.manual)     # marked manual
+        self.assertIn("myapp", self.stub.installed)
+
+    def test_simulate_guard_protects_all(self):
+        self.install_htop()
+        self.stub.simulate_remv_extra = ["bash"]
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertIn("htop", self.stub.installed)
+        self.assertIn("bash", self.stub.installed)
+
+    def test_essential_refused_and_force(self):
+        self.stub.meta["htop"] = ("yes", "required")
+        with self.assertRaises(apt_try.AptTryError):
+            self.install_htop()
+        self.assertNotIn("htop", self.stub.installed)
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=True, force=True)
+        self.assertIn("htop", self.stub.installed)
+
+    def test_kernel_name_refused(self):
+        with self.assertRaises(apt_try.AptTryError):
+            apt_try.cmd_install(self.ctx, ["linux-image-6.1"],
+                                no_timer=True)
+
+    def test_extend_days_and_until(self):
+        self.install_htop(days=7)
+        apt_try.cmd_extend(self.ctx, "htop", days=3)
+        t = self.ctx.load_state()["trials"][0]
+        self.assertEqual(t["deadline"], NOW + 10 * 86400)
+        apt_try.cmd_extend(self.ctx, "htop", until="2023-12-01")
+        t = self.ctx.load_state()["trials"][0]
+        import calendar, datetime
+        expect = calendar.timegm(
+            datetime.date(2023, 12, 1).timetuple()) + 86399
+        self.assertEqual(t["deadline"], expect)
+        with self.assertRaises(apt_try.AptTryError):
+            apt_try.cmd_extend(self.ctx, "htop", until="2020-01-01")
+        with self.assertRaises(apt_try.AptTryError):
+            apt_try.cmd_extend(self.ctx, "nope", days=1)
+
+    def test_notify_expiring_once_and_purged(self):
+        sent = []
+        self.ctx.senders = {"webhook": sent.append}
+        conf = self.root / "etc/apt-try.conf"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text("[notify]\nwebhook_url = https://example.invalid/h\n")
+        self.install_htop(days=7)
+        self.ctx.now = NOW + 6 * 86400 + 3600  # within 24h
+        apt_try.cmd_check(self.ctx, yes=True)
+        apt_try.cmd_check(self.ctx, yes=True)  # not again
+        self.assertEqual([p["event"] for p in sent], ["expiring"])
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertEqual([p["event"] for p in sent],
+                         ["expiring", "purged"])
+        self.assertTrue((self.root / "var/log/apt-try.log").exists())
+
+    def test_config_default_days(self):
+        conf = self.root / "etc/apt-try.conf"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text("[apt-try]\ndefault_days = 3\n")
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=True)
+        t = self.ctx.load_state()["trials"][0]
+        self.assertEqual(t["deadline"], NOW + 3 * 86400)
+
+    def test_partial_install_recorded(self):
+        self.stub.install_fail = True
+        rc = apt_try.cmd_install(self.ctx, ["htop"], no_timer=True)
+        self.assertEqual(rc, 1)
+        t = self.ctx.load_state()["trials"][0]
+        self.assertTrue(t["partial"])
+        self.assertEqual(t["installed"], ["htop", "libnl-3-200"])
+
+    def test_partial_install_rollback(self):
+        self.stub.install_fail = True
+        rc = apt_try.cmd_install(self.ctx, ["htop"], no_timer=True,
+                                 rollback_on_fail=True)
+        self.assertEqual(rc, 1)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+
+    def test_check_per_trial_isolation(self):
+        self.install_htop()
+        apt_try.cmd_install(self.ctx, ["nginx"], no_timer=True)
+        self.stub.purge_fail = {"htop"}
+        self.ctx.now = NOW + 8 * 86400
+        rc = apt_try.cmd_check(self.ctx, yes=True)
+        self.assertEqual(rc, 1)
+        self.assertNotIn("nginx", self.stub.installed)  # other purged
+        trials = self.ctx.load_state()["trials"]
+        self.assertEqual([t["requested"] for t in trials], [["htop"]])
+
+    def test_dpkg_audit_refuses(self):
+        self.stub.audit = "The following packages are only half configured"
+        with self.assertRaises(apt_try.AptTryError):
+            self.install_htop()
+
+    def test_virtual_keep_resolves_provider(self):
+        # requested virtual name, provider in diff
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=True)
+        state = self.ctx.load_state()
+        state["trials"][0]["requested"] = ["virtual-htop"]
+        self.ctx.save_state(state)
+        apt_try.cmd_keep(self.ctx, ["virtual-htop"])
+        self.assertIn("htop", self.stub.manual)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+
+    def test_rc_state_purged_on_expiry(self):
+        self.install_htop()
+        self.stub.installed.discard("htop")
+        self.stub.rc.add("htop")
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertNotIn("htop", self.stub.rc)
+
+    def test_state_type_validation(self):
+        p = self.ctx.state_path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"version": 1, "trials": [
+            {"id": "x", "requested": ["a"], "installed": ["a"],
+             "created": NOW, "deadline": "tomorrow"}]}))
+        with self.assertRaises(apt_try.AptTryError):
+            self.ctx.load_state()
+
+    def test_timer_onfailure_and_log(self):
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=False)
+        svc = (self.root / "etc/systemd/system/apt-try.service").read_text()
+        self.assertIn("OnFailure=apt-try-failure.service", svc)
+        self.assertIn("/var/log/apt-try.log", svc)
+        self.assertTrue(
+            (self.root / "etc/systemd/system/apt-try-failure.service")
+            .exists())
+
+
+    # --- v0.3.0 ---------------------------------------------------------
+    def test_history_events_and_json(self):
+        self.install_htop()
+        apt_try.cmd_extend(self.ctx, "htop", days=2)
+        apt_try.cmd_keep(self.ctx, ["htop"])
+        events = self.ctx.load_history()
+        self.assertEqual([e["event"] for e in events],
+                         ["install", "extend", "keep"])
+        self.out.truncate(0); self.out.seek(0)
+        apt_try.cmd_history(self.ctx, as_json=True, limit=2)
+        data = json.loads(self.out.getvalue())
+        self.assertEqual([e["event"] for e in data["history"]],
+                         ["extend", "keep"])
+
+    def test_history_expire_and_purge_events(self):
+        self.install_htop()
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        events = [e["event"] for e in self.ctx.load_history()]
+        self.assertEqual(events, ["install", "expire", "purge"])
+
+    def test_history_cap(self):
+        for i in range(apt_try.HISTORY_CAP + 5):
+            self.ctx.record_history("install", requested=[f"p{i}"])
+        lines = self.ctx.history_path.read_text().splitlines()
+        self.assertEqual(len(lines), apt_try.HISTORY_CAP)
+        self.assertIn("p5", lines[0])
+
+    def test_list_shows_size(self):
+        self.install_htop()
+        self.out.truncate(0); self.out.seek(0)
+        apt_try.cmd_list(self.ctx)
+        self.assertIn("1.0 MB", self.out.getvalue())  # 200+824 KB
+        self.out.truncate(0); self.out.seek(0)
+        apt_try.cmd_list(self.ctx, as_json=True)
+        data = json.loads(self.out.getvalue())
+        self.assertEqual(data["trials"][0]["size_kb"], 1024)
+
+    def test_usage_hints_binary_and_service(self):
+        self.install_htop()
+        bindir = self.root / "usr/bin"
+        bindir.mkdir(parents=True)
+        binary = bindir / "htop"
+        binary.write_text("#!/bin/sh\n")
+        os.utime(binary, (NOW + 3600, NOW + 3600))
+        hints = self.ctx.usage_hints(self.ctx.load_state()["trials"][0])
+        self.assertTrue(any("accessed" in h for h in hints))
+        self.stub.services_enabled.add("htop")
+        hints = self.ctx.usage_hints(self.ctx.load_state()["trials"][0])
+        self.assertTrue(any("service is enabled" in h for h in hints))
+        self.out.truncate(0); self.out.seek(0)
+        apt_try.cmd_list(self.ctx)
+        self.assertIn("looks used", self.out.getvalue())
+
+    def test_install_dry_run(self):
+        rc = apt_try.cmd_install(self.ctx, ["htop"], no_timer=True,
+                                 dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+        out = self.out.getvalue()
+        self.assertIn("[dry-run] Would install 2 package(s)", out)
+        self.assertIn("1.0 MB", out)
+        self.assertEqual(self.ctx.load_history(), [])
+
+    def test_remove_only_keeps_configs(self):
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=True,
+                            remove_only=True)
+        t = self.ctx.load_state()["trials"][0]
+        self.assertTrue(t["remove_only"])
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertIn("htop", self.stub.rc)  # config kept
+        verbs = [c[1] for c in self.stub.calls if c[0] == "apt-get"]
+        self.assertIn("remove", verbs)
+        self.assertNotIn("purge", verbs)
+
+    def test_doctor_ok_and_drift_fix(self):
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=False)
+        self.assertEqual(apt_try.cmd_doctor(self.ctx), 0)
+        # drift: shield deleted, timer unit deleted
+        (self.root / "etc/apt/apt.conf.d/99apt-try").unlink()
+        (self.root / "etc/systemd/system/apt-try.timer").unlink()
+        self.assertEqual(apt_try.cmd_doctor(self.ctx), 1)
+        self.assertEqual(apt_try.cmd_doctor(self.ctx, fix=True), 0)
+        self.assertTrue(
+            (self.root / "etc/apt/apt.conf.d/99apt-try").exists())
+        self.assertTrue(
+            (self.root / "etc/systemd/system/apt-try.timer").exists())
+        self.assertEqual(apt_try.cmd_doctor(self.ctx), 0)
+
+    def test_doctor_dead_trial_fix(self):
+        self.install_htop()
+        self.stub.installed -= {"htop", "libnl-3-200"}  # gone manually
+        self.assertEqual(apt_try.cmd_doctor(self.ctx), 1)
+        self.assertIn("dead", self.out.getvalue())
+        self.assertEqual(apt_try.cmd_doctor(self.ctx, fix=True), 0)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+
+    def test_doctor_json(self):
+        self.install_htop()
+        self.out.truncate(0); self.out.seek(0)
+        apt_try.cmd_doctor(self.ctx, as_json=True)
+        data = json.loads(self.out.getvalue())
+        self.assertIn("issues", data)
 
 
 if __name__ == "__main__":
