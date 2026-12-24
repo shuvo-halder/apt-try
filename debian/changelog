@@ -1,0 +1,6 @@
+apt-try (0.1.0) unstable; urgency=medium
+
+  * Initial release: trial installs with deadline, keep/list/check/remove,
+    manual-mark protection, NeverAutoRemove shield, systemd timer.
+
+ -- Shuvo Halder <shuvo.halder1331@gmail.com>  Thu, 24 Dec 2026 15:30:00 +0600

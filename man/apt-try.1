@@ -1,0 +1,51 @@
+.TH APT-TRY 1 "December 2026" "apt-try 0.1.0" "User Commands"
+.SH NAME
+apt-try \- trial apt installs that auto-purge if you don't keep them
+.SH SYNOPSIS
+.B apt-try
+[\fB\-\-root\fR \fIPATH\fR] [\fB\-\-json\fR] \fIcommand\fR [\fIoptions\fR]
+.SH DESCRIPTION
+.B apt-try install
+installs packages for a trial period (default 7 days), recording
+exactly which packages the install pulled in. If the deadline passes
+without
+.BR "apt-try keep" ,
+the recorded packages are purged by a daily systemd timer.
+Packages installed before the trial, and packages marked manual
+since, are never purged.
+.SH COMMANDS
+.TP
+.B install [\-\-days N] [\-\-no\-timer] <pkg...>
+Trial-install packages.
+.TP
+.B keep <pkg...>
+Keep trial packages permanently (mark manual).
+.TP
+.B list | status
+List active trials and days left.
+.TP
+.B check [\-\-dry\-run] [\-\-yes]
+Purge expired trials. The timer runs this daily with \-\-yes.
+.TP
+.B remove [\-\-yes] <pkg>
+Purge a trial now.
+.SH FILES
+.TP
+.I /var/lib/apt-try/state.json
+Trial state (atomic writes, lock-protected).
+.TP
+.I /etc/apt/apt.conf.d/99apt-try
+NeverAutoRemove shield for trial packages (managed by apt-try).
+.TP
+.I /etc/systemd/system/apt-try.timer
+Daily expiry check.
+.SH ENVIRONMENT
+.TP
+.B APT_TRY_STATE
+Override the state file path.
+.SH AUTHOR
+Shuvo Halder <shuvo.halder1331@gmail.com>
+.SH SEE ALSO
+.BR apt (8),
+.BR apt-mark (8),
+.BR willitboot (1)

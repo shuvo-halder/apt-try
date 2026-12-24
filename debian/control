@@ -1,0 +1,17 @@
+Source: apt-try
+Section: admin
+Priority: optional
+Maintainer: Shuvo Halder <shuvo.halder1331@gmail.com>
+Build-Depends: debhelper-compat (= 13), python3
+Standards-Version: 4.6.2
+Homepage: https://github.com/shuvo-halder/apt-try
+
+Package: apt-try
+Architecture: all
+Depends: ${misc:Depends}, python3 (>= 3.8), apt, dpkg
+Description: Trial apt installs that auto-purge if you don't keep them
+ apt-try install <pkg> installs a package for a trial period
+ (default 7 days). If you never run apt-try keep, the package and
+ everything it pulled in are purged automatically by a daily systemd
+ timer. Packages that existed before the trial, or that you marked
+ manual since, are never purged.
