@@ -34,7 +34,7 @@ class StubRunner:
     def __call__(self, cmd):
         self.calls.append(cmd)
         if cmd[:2] == ["systemctl", "is-enabled"]:
-            svc = cmd[2].removesuffix(".service")
+            svc = cmd[2][:-8] if cmd[2].endswith(".service") else cmd[2]
             if svc in self.services_enabled:
                 return 0, "enabled\n", ""
             return 1, "disabled\n", ""
