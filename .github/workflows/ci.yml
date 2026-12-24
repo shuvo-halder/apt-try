@@ -1,0 +1,31 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+        python-version: ["3.8", "3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Build .deb
+        if: matrix.python-version == '3.12'
+        run: |
+          make deb
+          dpkg-deb -c dist/*.deb
+      - name: Install .deb and smoke test
+        if: matrix.python-version == '3.12'
+        run: |
+          sudo apt-get install -y ./dist/apt-try_*_all.deb
+          apt-try --version
+          sudo apt-try list
+          sudo apt-try install --days 1 --no-timer sl || true
+          sudo apt-try list
+          sudo apt-try remove --yes sl || true
