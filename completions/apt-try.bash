@@ -26,7 +26,7 @@ _apt_try() {
                 --days) return ;;
             esac
             if [[ "$cur" == -* ]]; then
-                COMPREPLY=($(compgen -W "--days --no-timer --force --rollback-on-fail --dry-run --remove-only --help" -- "$cur"))
+                COMPREPLY=($(compgen -W "--days --no-timer --force --rollback-on-fail --dry-run --remove-only --allow-removals --help" -- "$cur"))
             elif declare -F _apt_packages >/dev/null; then
                 _apt_packages
             else

@@ -1,4 +1,4 @@
-.TH APT-TRY 1 "December 2026" "apt-try 0.3.1" "User Commands"
+.TH APT-TRY 1 "December 2026" "apt-try 0.3.2" "User Commands"
 .SH NAME
 apt-try \- trial apt installs that auto-purge if you don't keep them
 .SH SYNOPSIS
@@ -15,13 +15,18 @@ Packages installed before the trial, and packages marked manual
 since, are never purged.
 .SH COMMANDS
 .TP
-.B install [\-\-days N] [\-\-no\-timer] [\-\-force] [\-\-rollback\-on\-fail] [\-\-dry\-run] [\-\-remove\-only] <pkg...>
+.B install [\-\-days N] [\-\-no\-timer] [\-\-force] [\-\-rollback\-on\-fail] [\-\-dry\-run] [\-\-remove\-only] [\-\-allow\-removals] <pkg...>
 Trial-install packages. Essential/system packages are refused
 unless \-\-force. A partial install failure is recorded as a
 trial, or rolled back with \-\-rollback\-on\-fail.
 \-\-dry\-run previews the would-install set and installed size and
 installs nothing. \-\-remove\-only makes expiry remove packages
-but keep their config files instead of purging.
+but keep their config files instead of purging. If the install
+would remove existing conflicting packages it is refused and they
+are listed (\-\-dry\-run shows them); \-\-allow\-removals
+overrides, recorded in state/history, and expiry does not bring
+them back. Real installs pass \-\-no\-remove to apt unless
+\-\-allow\-removals is given.
 .TP
 .B keep <pkg...>
 Keep trial packages permanently (mark manual). Keeping a requested
@@ -38,7 +43,9 @@ same-named service enabled). Hints never auto-keep a trial.
 .B check [\-\-dry\-run] [\-\-yes]
 Purge expired trials. The timer runs this daily with \-\-yes.
 Sends a 24h-before-expiry warning and after-purge notice if
-[notify] is configured. Purge never removes packages outside the
+[notify] is configured. Notify/config errors only warn and never
+interrupt check; state is saved after each purged trial before
+notifying. Config values may contain % (e.g. %20 in a webhook URL). Purge never removes packages outside the
 trial set (reverse-dependency and simulate guards).
 .TP
 .B remove [\-\-yes] <pkg>
@@ -80,7 +87,8 @@ doctor found drift.
 .TP
 .B 2
 Usage or state error (invalid package name, corrupt state, root
-required, essential package refused).
+required, essential package refused, install would remove existing
+packages, \-\-root refused for a mutating command).
 .SH FILES
 .TP
 .I /var/lib/apt-try/state.json
@@ -123,6 +131,12 @@ Override the current time (epoch seconds; testing).
 .TP
 .B APT_TRY_NO_SUDO
 Do not re-exec with sudo for mutating commands.
+.TP
+.B APT_TRY_FIXTURE
+Set to 1 to allow mutating commands with \-\-root PATH (test
+fixtures with stubbed apt only). Without it, install/keep/extend/
+check/remove refuse \-\-root != / because apt/dpkg would still
+target the host; read-only list/history/doctor may use \-\-root.
 .SH AUTHOR
 Shuvo Halder <shuvo.halder1331@gmail.com>
 .SH SEE ALSO

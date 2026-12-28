@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-VERSION=0.3.1
+VERSION=0.3.2
 ARCH=all
 STAGE="$(mktemp -d)/apt-try_${VERSION}_${ARCH}"
 mkdir -p "$STAGE/DEBIAN" dist
