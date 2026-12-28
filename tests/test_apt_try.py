@@ -12,7 +12,8 @@ apt_try = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(apt_try)
 
 NOW = 1_700_000_000
-DEPS = {"htop": ["libnl-3-200"], "nginx": ["libpcre2-8-0", "nginx-common"]}
+DEPS = {"htop": ["libnl-3-200"], "nginx": ["libpcre2-8-0", "nginx-common"],
+        "wine:i386": ["libwine:i386"]}
 
 
 class StubRunner:
@@ -33,6 +34,7 @@ class StubRunner:
                       "nginx": 1024, "nginx-common": 512}
         self.services_enabled = set()
         self.install_removals = []  # existing pkgs install would remove
+        self.unknown = set()  # pkgs apt cannot locate
 
     def __call__(self, cmd):
         self.calls.append(cmd)
@@ -51,6 +53,8 @@ class StubRunner:
                                for p in sorted(self.installed))
                        + "".join(f"config-files {p}\n"
                                  for p in sorted(self.rc))), ""
+        if cmd[:2] == ["dpkg", "--print-architecture"]:
+            return 0, "amd64\n", ""
         if cmd[:2] == ["dpkg", "--audit"]:
             return (1 if self.audit else 0), self.audit, ""
         if cmd[:2] == ["apt-cache", "rdepends"]:
@@ -62,7 +66,10 @@ class StubRunner:
             out = ""
             for p in cmd[3:]:
                 ess, pri = self.meta.get(p, ("no", "optional"))
-                out += (f"Package: {p}\nEssential: {ess}\n"
+                base, _, arch = p.partition(":")
+                out += (f"Package: {base}\n"
+                        f"Architecture: {arch or 'amd64'}\n"
+                        f"Essential: {ess}\n"
                         f"Priority: {pri}\n"
                         f"Installed-Size: {self.sizes.get(p, 100)}\n\n")
             return 0, out, ""
@@ -77,6 +84,10 @@ class StubRunner:
         if cmd[:2] == ["apt-get", "install"]:
             pkgs = [p for p in cmd[3:] if not p.startswith("-")]
             if "--simulate" in cmd:
+                bad = [p for p in pkgs if p in self.unknown]
+                if bad:
+                    return 100, "", ("E: Unable to locate package "
+                                     + bad[0])
                 lines = [f"Remv {p} [1.0]"
                          for p in self.install_removals]
                 for p in pkgs:
@@ -656,6 +667,137 @@ class AptTryTest(unittest.TestCase):
         self.assertNotIn("nginx", self.stub.installed)  # 2nd processed
         self.assertEqual(self.ctx.load_state()["trials"], [])
         self.assertIn("notify", self.err.getvalue())
+
+    # --- v0.4.0 medium bugs #5 #6 #7 #8 #9 #12 ------------------------
+    def test_rdepends_excludes_weak_relations(self):
+        self.install_htop()
+        self.stub.installed.add("myapp")
+        self.stub.rdepends["libnl-3-200"] = {"myapp", "htop"}
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        calls = [c for c in self.stub.calls
+                 if c[:2] == ["apt-cache", "rdepends"]]
+        self.assertTrue(calls)
+        for flag in ("--no-recommends", "--no-suggests",
+                     "--no-conflicts", "--no-breaks", "--no-replaces",
+                     "--no-enhances"):
+            self.assertIn(flag, calls[-1])
+
+    def test_dry_run_unknown_package_errors(self):
+        self.stub.unknown = {"nosuchpkg"}
+        with self.assertRaises(apt_try.AptTryError) as cm:
+            apt_try.cmd_install(self.ctx, ["nosuchpkg"], no_timer=True,
+                                dry_run=True)
+        self.assertIn("Unable to locate package", str(cm.exception))
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+
+    def test_install_unknown_package_errors(self):
+        self.stub.unknown = {"nosuchpkg"}
+        with self.assertRaises(apt_try.AptTryError):
+            apt_try.cmd_install(self.ctx, ["nosuchpkg"], no_timer=True)
+        self.assertNotIn("nosuchpkg", self.stub.installed)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+
+    def test_foreign_arch_trial_tracked_and_purged(self):
+        self.stub.installed.add("wine")  # native arch already present
+        self.stub.manual.add("wine")
+        rc = apt_try.cmd_install(self.ctx, ["wine:i386"], no_timer=True)
+        self.assertEqual(rc, 0)
+        t = self.ctx.load_state()["trials"][0]
+        self.assertEqual(t["requested"], ["wine:i386"])
+        self.assertEqual(t["installed"], ["libwine:i386", "wine:i386"])
+        conf = (self.root / "etc/apt/apt.conf.d/99apt-try").read_text()
+        self.assertIn('"^wine:i386$";', conf)
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertNotIn("wine:i386", self.stub.installed)
+        self.assertNotIn("libwine:i386", self.stub.installed)
+        self.assertIn("wine", self.stub.installed)  # native survives
+
+    def test_foreign_arch_manual_protection_and_keep(self):
+        apt_try.cmd_install(self.ctx, ["wine:i386"], no_timer=True)
+        self.stub.manual.add("wine:i386")  # apt-mark showmanual form
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertIn("wine:i386", self.stub.installed)      # protected
+        self.assertIn("libwine:i386", self.stub.installed)   # dep too
+        # keep by qualified name on a fresh trial
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=True)
+        self.assertEqual(apt_try.cmd_keep(self.ctx, ["htop:amd64"]), 0)
+        self.assertIn("htop", self.stub.manual)  # native suffix stripped
+
+    def test_legacy_bare_state_resolves_foreign(self):
+        # Pre-0.4.0 state: bare names, package actually foreign-arch.
+        self.stub.installed.update({"foo:i386", "libfoo:i386"})
+        state = {"version": 1, "trials": [
+            {"id": "legacy1", "requested": ["foo"],
+             "installed": ["foo", "libfoo"], "created": NOW,
+             "deadline": NOW - 1, "days": 7}]}
+        self.ctx.save_state(state)
+        rc = apt_try.cmd_check(self.ctx, yes=True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("foo:i386", self.stub.installed)
+        self.assertNotIn("libfoo:i386", self.stub.installed)
+        self.assertIn("bash", self.stub.installed)
+
+    def test_arch_parsers(self):
+        self.assertEqual(
+            apt_try.parse_simulate("Inst foo:i386 (1.0)\n"
+                                   "Inst htop:amd64 (1.0)\n",
+                                   "Inst", "amd64"),
+            ["foo:i386", "htop"])
+        meta = apt_try.parse_apt_cache_show(
+            "Package: foo\nArchitecture: i386\nEssential: no\n"
+            "Priority: optional\nInstalled-Size: 42\n\n"
+            "Package: htop\nArchitecture: amd64\nEssential: no\n"
+            "Priority: optional\nInstalled-Size: 200\n\n", "amd64")
+        self.assertEqual(meta["foo:i386"]["Installed-Size"], "42")
+        self.assertEqual(meta["htop"]["Installed-Size"], "200")
+        self.assertTrue(apt_try.same_pkg("foo", "foo:i386"))
+        self.assertFalse(apt_try.same_pkg("foo:i386", "foo:arm64"))
+        self.assertEqual(
+            apt_try.resolve_names(["foo"], {"foo:i386", "bash"}),
+            ["foo:i386"])
+
+    def test_postinst_restores_trials_on_reinstall(self):
+        root = Path(__file__).parent.parent
+        postinst = (root / "packaging/postinst").read_text()
+        self.assertIn("doctor --fix", postinst)
+        self.assertIn("/var/lib/apt-try/state.json", postinst)
+        self.assertEqual(postinst,
+                         (root / "debian/postinst").read_text())
+        self.assertIn("DEBIAN/postinst",
+                      (root / "packaging/build-deb.sh").read_text())
+        import subprocess
+        subprocess.run(["sh", "-n", str(root / "packaging/postinst")],
+                       check=True)
+
+    def test_dpkg_audit_refuses_check_and_remove(self):
+        self.install_htop()
+        self.stub.audit = "The following packages are only half configured"
+        # unexpired: check still works (warnings can be sent)
+        self.assertEqual(apt_try.cmd_check(self.ctx, yes=True), 0)
+        self.assertIn("htop", self.stub.installed)
+        # remove refuses
+        with self.assertRaises(apt_try.AptTryError):
+            apt_try.cmd_remove(self.ctx, "htop", yes=True)
+        self.assertIn("htop", self.stub.installed)
+        # expired check refuses, trial kept for a later retry
+        self.ctx.now = NOW + 8 * 86400
+        with self.assertRaises(apt_try.AptTryError):
+            apt_try.cmd_check(self.ctx, yes=True)
+        self.assertIn("htop", self.stub.installed)
+        self.assertEqual(len(self.ctx.load_state()["trials"]), 1)
+        # dry-run preview still allowed
+        self.assertEqual(apt_try.cmd_check(self.ctx, dry_run=True), 0)
+
+    def test_ci_smoke_has_no_true_masking(self):
+        ci = (Path(__file__).parent.parent
+              / ".github/workflows/ci.yml").read_text()
+        self.assertNotIn("|| true", ci)
+        self.assertIn("apt-try install --days 1 --no-timer sl", ci)
+        self.assertIn("apt-try remove --yes sl", ci)
+        self.assertIn("bash", ci)  # pre-existing survivor assert
 
 
 if __name__ == "__main__":

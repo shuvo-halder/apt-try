@@ -8,20 +8,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: apt-try APT repository - trial apt installs that auto-purge if you don't keep them
-Date: Mon, 28 Dec 2026 08:44:18 GMT
+Date: Mon, 28 Dec 2026 09:07:23 GMT
 MD5Sum:
- de9382aaeadadc9a759bc912f79f7f5f              818 main/binary-all/Packages
- 896f46369dafbbf6e21ed78507cf0319              545 main/binary-all/Packages.gz
+ c5764f4d2a9d758b55479f60fbabfc8a              818 main/binary-all/Packages
+ 768b381ff3acadaf8af16a55e86a53bb              547 main/binary-all/Packages.gz
 SHA1:
- 70b1e4b65566c48a125c34f39668bbf935b1758b              818 main/binary-all/Packages
- 7d855657a4b0597a527722f256ca5f24c8dabb3a              545 main/binary-all/Packages.gz
+ 47b33a29a4703091d37017548867703782f81cca              818 main/binary-all/Packages
+ 2dddf35e256751ecaa4f46e04cbe7850851cd39e              547 main/binary-all/Packages.gz
 SHA256:
- fe7984f808ae4900cd267980cbd810820c0cbaa12f73d6d1e9c15cbf3b5cf7b2              818 main/binary-all/Packages
- f10305437225a60903b1511e6ec1d622e2403d6501515e33c2bfeeb5fd185329              545 main/binary-all/Packages.gz
+ 602f4777fd21cabb4590c8986b034c2fb4a8f6b75b4faa2c28eb029c272c8b60              818 main/binary-all/Packages
+ 19c56daee0eb58a5626a6fa932be0657091fe2195832bd84c7fb654f15c306c9              547 main/binary-all/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQQKG0WFoSD+i3MyycOe4lx85c3e3gUCazIhYwAKCRCe4lx85c3e
-3vyvAQCqzVMnH9EkS6VueNdGSLrxYneYPRG4llNcHGJDGZIXGwEAv4eiDKqvp88T
-qeZ3hHZJ3bKjzlMgwxc2z64YNAP3EQY=
-=PA1s
+iHUEARYKAB0WIQQKG0WFoSD+i3MyycOe4lx85c3e3gUCazImywAKCRCe4lx85c3e
+3pq+AP4rycwQDn5gkv9mtszVBU+TopMl8Id6owwCJfPEtIo1kwEAknnrNrV2+UHT
+UGCPb+myS/he5/DlLwgIunmYAsr/hwI=
+=1FBW
 -----END PGP SIGNATURE-----

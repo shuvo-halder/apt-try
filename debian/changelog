@@ -1,3 +1,20 @@
+apt-try (0.4.0) unstable; urgency=medium
+
+  * Medium-severity fixes (#5, #6, #7, #8, #9, #12):
+    reverse-dependency guard counts hard dependencies only
+    (--no-recommends/--no-suggests/--no-conflicts/--no-breaks/
+    --no-replaces/--no-enhances).
+  * install/--dry-run fail loudly on unknown packages (simulate
+    exit code checked).
+  * Foreign-architecture packages tracked by binary:Package
+    identity (name:arch); legacy bare-name state resolved.
+  * postinst restores timer units + shield + logrotate on
+    reinstall when trial state exists; trials resume.
+  * dpkg --audit guards check (expired trials) and remove.
+  * CI smoke test asserts real install/remove, no || true.
+
+ -- Shuvo Halder <shuvo.halder1331@gmail.com>  Mon, 28 Dec 2026 15:10:00 +0600
+
 apt-try (0.3.2) unstable; urgency=high
 
   * High-severity fixes (#2, #3, #4): mutating commands refuse

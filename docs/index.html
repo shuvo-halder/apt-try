@@ -20,7 +20,7 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307152E'/%3E%3Cpath d='M18 44 32 16l14 28h-9l-5-11-5 11z' fill='%2300D4FF'/%3E%3C/svg%3E">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"apt-try","applicationCategory":"DeveloperApplication","operatingSystem":"Ubuntu, Debian, Kali Linux","softwareVersion":"0.3.2","description":"Trial apt installs that auto-purge if you don't keep them. Every trial gets an expiry date; a daily systemd timer purges expired trials and the dependencies they pulled in.","url":"https://shuvo-halder.github.io/apt-try/","downloadUrl":"https://github.com/shuvo-halder/apt-try/releases","author":{"@type":"Person","name":"Shuvo Halder","url":"https://github.com/shuvo-halder"},"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"apt-try","applicationCategory":"DeveloperApplication","operatingSystem":"Ubuntu, Debian, Kali Linux","softwareVersion":"0.4.0","description":"Trial apt installs that auto-purge if you don't keep them. Every trial gets an expiry date; a daily systemd timer purges expired trials and the dependencies they pulled in.","url":"https://shuvo-halder.github.io/apt-try/","downloadUrl":"https://github.com/shuvo-halder/apt-try/releases","author":{"@type":"Person","name":"Shuvo Halder","url":"https://github.com/shuvo-halder"},"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
@@ -102,7 +102,7 @@ footer a{margin:0 10px}
 </nav>
 <main id="main">
 <header class="hero" id="top">
-<span class="badge">v0.3.2 · Ubuntu · Debian · Kali · MIT</span>
+<span class="badge">v0.4.0 · Ubuntu · Debian · Kali · MIT</span>
 <h1>Trial apt installs<br>that <span class="grad">auto-purge</span></h1>
 <p class="tag">You install a package “just to try it”. Three months later it is still there, with all its dependencies, and you no longer remember why. <strong>apt-try gives every trial an expiry date.</strong></p>
 <div class="code"><button class="copy" data-copy="hero-cmd" aria-label="Copy install commands">Copy</button><pre id="hero-cmd"><code>curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
@@ -151,8 +151,8 @@ echo "deb [signed-by=/usr/share/keyrings/apt-try.gpg] https://shuvo-halder.githu
 sudo apt update
 sudo apt install apt-try</code></pre></div>
 <h3>2. .deb from GitHub Releases</h3>
-<div class="code"><button class="copy" data-copy="install-deb" aria-label="Copy deb install command">Copy</button><pre id="install-deb"><code># download apt-try_0.3.2_all.deb from https://github.com/shuvo-halder/apt-try/releases
-sudo apt install ./apt-try_0.3.2_all.deb</code></pre></div>
+<div class="code"><button class="copy" data-copy="install-deb" aria-label="Copy deb install command">Copy</button><pre id="install-deb"><code># download apt-try_0.4.0_all.deb from https://github.com/shuvo-halder/apt-try/releases
+sudo apt install ./apt-try_0.4.0_all.deb</code></pre></div>
 <h3>3. From source</h3>
 <div class="code"><button class="copy" data-copy="install-src" aria-label="Copy source install commands">Copy</button><pre id="install-src"><code>git clone https://github.com/shuvo-halder/apt-try
 cd apt-try &amp;&amp; sudo make install</code></pre></div>
@@ -204,11 +204,11 @@ doctor: OK - state, shield and timer are consistent.</code></pre></div>
 <ul>
 <li><strong>Pre-existing packages are never purged</strong> — only the install diff is recorded.</li>
 <li><strong>Manual mark wins</strong> — if you <code>apt-mark manual &lt;pkg&gt;</code> (or <code>apt-try keep</code>) after the trial started, that package is protected at purge time and reported, never removed.</li>
-<li><strong>Reverse-dependency guard</strong> — before purging, apt-try checks <code>apt-cache rdepends --installed</code> and an <code>apt-get purge --simulate</code>. A trial package needed by an installed package outside the trial is protected (kept + marked manual + reported); purge never removes packages outside the trial set. If the simulate itself fails, everything is protected.</li>
+<li><strong>Reverse-dependency guard</strong> — before purging, apt-try checks <code>apt-cache rdepends --installed</code> (hard dependencies only; Recommends/Suggests/Conflicts/Breaks/Replaces/Enhances excluded, so a merely-suggested package never becomes permanent) and an <code>apt-get purge --simulate</code>. A trial package needed by an installed package outside the trial is protected (kept + marked manual + reported); purge never removes packages outside the trial set. If the simulate itself fails, everything is protected.</li>
 <li><strong>No system-wide autoremove</strong> — expiry and rollback remove only the recorded diff, so pre-existing autoremovable packages survive (fixed in 0.3.2).</li>
 <li><strong>Keep keeps deps</strong> — dependency attribution inside one install diff is ambiguous, so <code>keep</code> keeps the whole set; this also resolves virtual package names to their provider.</li>
 <li><strong>Essential guard</strong> — trials of <code>Essential: yes</code>, <code>Priority: required</code>, or kernel/init/boot packages are refused unless <code>--force</code>.</li>
-<li><strong>Partial installs</strong> — if <code>apt-get install</code> fails half-way, what did get installed is recorded as a trial (clearly reported) so it still gets cleaned up, or purged immediately with <code>--rollback-on-fail</code>. A broken dpkg state (<code>dpkg --audit</code>) refuses mutating commands, and one failing trial never blocks other expired trials in <code>check</code>.</li>
+<li><strong>Partial installs</strong> — if <code>apt-get install</code> fails half-way, what did get installed is recorded as a trial (clearly reported) so it still gets cleaned up, or purged immediately with <code>--rollback-on-fail</code>. A broken dpkg state (<code>dpkg --audit</code>) refuses mutating commands — including <code>check</code> with expired trials and <code>remove</code> — and one failing trial never blocks other expired trials in <code>check</code>.</li>
 <li>Interactive <code>check</code>/<code>remove</code> ask before purging; the timer uses <code>--yes</code>. State writes are atomic, a corrupt state file stops apt-try with a clear error instead of guessing, a lock file prevents concurrent runs, package names are validated, and apt is always invoked without a shell.</li>
 </ul>
 </section>
@@ -248,14 +248,24 @@ email = you@example.com
 <div class="code"><button class="copy" data-copy="uninstall" aria-label="Copy uninstall commands">Copy</button><pre id="uninstall"><code>sudo apt remove apt-try    # units + shield + logrotate removed;
                            # state/history/config/log KEPT
 sudo apt purge apt-try     # also deletes state, history, config, log</code></pre></div>
-<p>Removing apt-try removes the NeverAutoRemove shield, so trial packages (marked <code>auto</code>) become eligible for <code>apt autoremove</code> until you reinstall (state is kept, trials resume) — <code>apt-try keep</code> anything you want to keep before removing, and avoid <code>autoremove</code> in between. From source: <code>sudo make uninstall</code>, then delete <code>/etc/systemd/system/apt-try.*</code>, <code>/etc/apt/apt.conf.d/99apt-try</code> and <code>/var/lib/apt-try</code> manually if you want them gone.</p></details>
+<p>Removing apt-try removes the NeverAutoRemove shield, so trial packages (marked <code>auto</code>) become eligible for <code>apt autoremove</code> until you reinstall (state is kept, and the package <code>postinst</code> restores the timer + shield so trials resume automatically) — <code>apt-try keep</code> anything you want to keep before removing, and avoid <code>autoremove</code> in between. From source: <code>sudo make uninstall</code>, then delete <code>/etc/systemd/system/apt-try.*</code>, <code>/etc/apt/apt.conf.d/99apt-try</code> and <code>/var/lib/apt-try</code> manually if you want them gone.</p></details>
 <details><summary>What are the limitations?</summary>
 <p>Trial granularity is the install diff: shared dependencies are protected by the reverse-dependency guard (kept + marked manual). Purged packages lose their config files unless the trial was <code>--remove-only</code>. The timer is systemd-only (cron fallback above). Honestly: the test suite stubs apt-get/apt-mark/dpkg-query, so a first real-machine run is the remaining validation.</p></details>
 </section>
 
 <section id="changelog" aria-labelledby="changelog-h">
 <h2 id="changelog-h">Changelog</h2>
-<h3>0.3.2 — 2026-12-28 · critical purge-safety fixes</h3>
+<h3>0.4.0 — 2026-12-28 · medium bug fixes</h3>
+<ul>
+<li>Reverse-dependency guard counts hard dependencies only (<code>--no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances</code>).</li>
+<li><code>install</code> / <code>--dry-run</code> fail loudly on unknown packages instead of reporting success.</li>
+<li>Foreign-architecture packages (<code>wine:i386</code>) tracked separately from the native package; legacy bare-name state resolved.</li>
+<li>Reinstalling apt-try restores the timer, shield and logrotate (<code>postinst</code>) so existing trials resume automatically.</li>
+<li><code>dpkg --audit</code> also guards <code>check</code> (expired trials) and <code>remove</code>; CI smoke test asserts a real trial install/remove.</li>
+</ul>
+<h3>0.3.2 — 2026-12-28 · high bug fixes</h3>
+<p><code>--root</code> refused for mutating commands, trial installs that would remove existing packages refused (<code>--allow-removals</code> overrides), <code>%</code> in config values no longer crashes <code>check</code>.</p>
+<h3>0.3.1 — 2026-12-28 · critical purge-safety fixes</h3>
 <ul>
 <li>Purge simulate guard now accepts apt's <code>Purg</code> lines (it only looked for <code>Remv</code>, so it never triggered in purge mode) and protects everything if the simulate fails. The dependency of a manually marked package is no longer purged.</li>
 <li>Removed the system-wide <code>apt-get autoremove</code> after trial purge and <code>--rollback-on-fail</code> — only the recorded install diff is removed; pre-existing autoremovable packages survive.</li>
@@ -282,7 +292,7 @@ sudo apt purge apt-try     # also deletes state, history, config, log</code></pr
 <a href="https://github.com/shuvo-halder/apt-try/issues">Issues</a>·
 <a href="https://github.com/shuvo-halder/willitboot">willitboot</a>
 </p>
-<p>apt-try v0.3.2 · MIT license · by Shuvo Halder · Trial apt installs that auto-purge if you don't keep them.</p>
+<p>apt-try v0.4.0 · MIT license · by Shuvo Halder · Trial apt installs that auto-purge if you don't keep them.</p>
 </footer>
 <script>
 document.querySelectorAll('.copy').forEach(function(btn){

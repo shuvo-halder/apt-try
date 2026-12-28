@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0 — 2026-12-28
+
+Medium-severity bug fixes:
+
+- **#5**: reverse-dependency guard now passes
+  `--no-recommends --no-suggests --no-conflicts --no-breaks
+  --no-replaces --no-enhances` to `apt-cache rdepends` — only hard
+  dependencies protect a trial package; a package that is merely
+  suggested/conflicted no longer becomes permanent.
+- **#6**: `install` / `install --dry-run` check the pre-flight
+  simulate exit code — unknown packages show apt's "Unable to
+  locate package" error and exit non-zero.
+- **#7**: foreign-architecture packages are tracked by dpkg
+  `binary:Package` identity (bare = native, `name:arch` = foreign)
+  in the install diff, manual protection, shield, sizes and purge;
+  legacy bare-name state files are resolved against the installed
+  set.
+- **#8**: new package `postinst` restores the timer units,
+  NeverAutoRemove shield and logrotate entry on reinstall when
+  trial state exists, so trials resume automatically.
+- **#9**: `dpkg --audit` now also guards `check` (when trials have
+  expired; expiry warnings still sent otherwise) and `remove`.
+- **#12**: CI smoke test no longer hides failures with `|| true` —
+  it asserts the trial package is installed/listed after install,
+  gone after remove, and a pre-existing package survives.
+
 ## 0.3.2 — 2026-12-28
 
 High-severity bug fixes:

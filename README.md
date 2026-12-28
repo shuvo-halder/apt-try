@@ -66,7 +66,10 @@ doctor: OK - state, shield and timer are consistent.
   `apt-try keep`) after the trial started, that package is protected
   at purge time and reported, never removed.
 - **Reverse-dependency guard**: before purging, apt-try checks
-  `apt-cache rdepends --installed` and an `apt-get purge --simulate`.
+  `apt-cache rdepends --installed` (hard dependencies only —
+  Recommends/Suggests/Conflicts/Breaks/Replaces/Enhances are
+  excluded, since they do not break without the package and must
+  not make a trial permanent) and an `apt-get purge --simulate`.
   A trial package needed by an installed package outside the trial
   is protected (kept + marked manual + reported) — purge never
   removes packages outside the trial set.
@@ -86,8 +89,20 @@ doctor: OK - state, shield and timer are consistent.
   did get installed is recorded as a trial (clearly reported) so it
   still gets cleaned up — or purged immediately with
   `--rollback-on-fail`. A broken dpkg state (`dpkg --audit`) refuses
-  mutating commands. One failing trial never blocks other expired
+  mutating commands — including `check` with expired trials and
+  `remove` (a `check` with nothing expired still sends the 24h
+  expiry warnings). One failing trial never blocks other expired
   trials in `check`.
+- **Foreign architectures**: packages are tracked by dpkg
+  `binary:Package` identity — bare name for the native architecture,
+  `name:arch` (e.g. `wine:i386`) for foreign ones — in the install
+  diff, manual-mark protection, shield and purge, so a trial of
+  `wine:i386` never touches native `wine`. Pre-0.4.0 state files
+  with bare names are resolved against the installed set.
+- **Unknown packages fail loudly**: if the pre-flight
+  `apt-get install --simulate` fails (e.g. "Unable to locate
+  package"), `install` and `install --dry-run` show apt's error
+  and exit non-zero instead of reporting success.
 - Interactive `check`/`remove` ask before purging; the timer uses
   `--yes`. `check --dry-run` shows the purge set without touching
   anything.
@@ -109,7 +124,7 @@ sudo apt install apt-try
 From the .deb (GitHub Releases):
 
 ```bash
-sudo apt install ./apt-try_0.3.2_all.deb
+sudo apt install ./apt-try_0.4.0_all.deb
 ```
 
 From source:
@@ -223,9 +238,11 @@ sudo apt purge apt-try     # also deletes state, history, config, log
 
 Removing apt-try removes the NeverAutoRemove shield, so trial
 packages (marked `auto`) become eligible for `apt autoremove` until
-you reinstall (state is kept, trials resume) — `apt-try keep`
-anything you want to keep before removing, and avoid `autoremove`
-in between. From source: `sudo make uninstall` (then delete
+you reinstall — `apt-try keep` anything you want to keep before
+removing, and avoid `autoremove` in between. On reinstall, the
+package `postinst` restores the timer units, shield and logrotate
+entry when trial state exists, so existing trials resume expiring
+automatically (no manual `doctor --fix` needed). From source: `sudo make uninstall` (then delete
 `/etc/systemd/system/apt-try.*`, `/etc/apt/apt.conf.d/99apt-try`
 and `/var/lib/apt-try` manually if you want them gone).
 
@@ -250,7 +267,7 @@ and `/var/lib/apt-try` manually if you want them gone).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run tests with `make test`
-(52 tests, stubbed apt — no root or network needed).
+(62 tests, stubbed apt — no root or network needed).
 
 Ground rules: stdlib only, never purge anything outside the recorded
 install diff, manual mark always wins, clear errors over guessing.

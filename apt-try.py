@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 HISTORY_CAP = 500
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$")
 NOTIFY_KEYS = {"email", "smtp_host", "smtp_port", "smtp_from",
@@ -66,6 +66,7 @@ class Context:
             self.state_path.parent / "history.jsonl")
         self.senders = senders or {}
         self._config = None
+        self._native_arch = None
         self._lock_fd = None
 
     def _confirm(self, prompt):
@@ -177,27 +178,48 @@ class Context:
                 f"{' '.join(cmd)} failed (exit {rc}): {err.strip() or out.strip()}")
         return rc, out, err
 
+    def native_arch(self):
+        """dpkg native architecture (e.g. 'amd64'), cached; None if
+        unknown. Package identity is the dpkg 'binary:Package' form:
+        bare name for the native architecture, 'name:arch' for
+        foreign architectures (matching apt-mark showmanual)."""
+        if self._native_arch is None:
+            rc, out, _ = self.run(["dpkg", "--print-architecture"],
+                                  check=False)
+            arch = out.strip().splitlines()[0].strip() if out.strip() else ""
+            self._native_arch = arch if rc == 0 and arch else ""
+        return self._native_arch or None
+
+    def normalize_pkg(self, name):
+        """'foo:<native-arch>' -> 'foo'; foreign 'foo:i386' kept."""
+        return normalize_pkg(name, self.native_arch())
+
     def installed_set(self):
         _, out, _ = self.run(
-            ["dpkg-query", "-W", "-f=${db:Status-Status} ${Package}\n"])
+            ["dpkg-query", "-W",
+             "-f=${db:Status-Status} ${binary:Package}\n"])
         return {ln.split()[1] for ln in out.splitlines()
                 if ln.startswith("installed ") and len(ln.split()) == 2}
 
     def manual_set(self):
         _, out, _ = self.run(["apt-mark", "showmanual"])
-        return {ln.strip() for ln in out.splitlines() if ln.strip()}
+        return {self.normalize_pkg(ln.strip())
+                for ln in out.splitlines() if ln.strip()}
 
     def config_files_set(self):
         """Packages removed but with config files left (dpkg 'rc')."""
         _, out, _ = self.run(
-            ["dpkg-query", "-W", "-f=${db:Status-Status} ${Package}\n"])
+            ["dpkg-query", "-W",
+             "-f=${db:Status-Status} ${binary:Package}\n"])
         return {ln.split()[1] for ln in out.splitlines()
-                if ln.startswith("config-files ") and len(ln.split()) == 2}
+                if ln.startswith("config-files ")
+                and len(ln.split()) == 2}
 
     def installed_sizes(self):
         """{pkg: Installed-Size in KB} for installed packages."""
         rc, out, _ = self.run(
-            ["dpkg-query", "-W", "-f=${Package} ${Installed-Size}\n"],
+            ["dpkg-query", "-W",
+             "-f=${binary:Package} ${Installed-Size}\n"],
             check=False)
         sizes = {}
         if rc != 0:
@@ -431,7 +453,45 @@ def _post_json(url, payload, timeout=10):
         return resp.status
 
 
-def parse_rdepends(out):
+def normalize_pkg(name, native_arch=None):
+    """Canonical package identity: bare for native/'all', else
+    'name:arch'. Legacy state files hold bare names; same_pkg() and
+    resolve_names() match those against qualified installed names."""
+    if ":" in name:
+        base, arch = name.rsplit(":", 1)
+        if arch in ("all", native_arch):
+            return base
+    return name
+
+
+def same_pkg(a, b):
+    """True if a and b name the same package, tolerating a legacy
+    bare name on either side ('foo' matches 'foo:i386'). Two
+    differently-qualified names never match."""
+    if a == b:
+        return True
+    if ":" not in a:
+        return a == b.split(":")[0]
+    if ":" not in b:
+        return b == a.split(":")[0]
+    return False
+
+
+def resolve_names(names, universe):
+    """Map recorded names onto actual installed names: exact hits
+    kept; a legacy bare name resolves to every matching qualified
+    name in the universe."""
+    resolved = []
+    for name in names:
+        if name in universe:
+            resolved.append(name)
+        elif ":" not in name:
+            resolved.extend(sorted(
+                u for u in universe if u.split(":")[0] == name))
+    return list(dict.fromkeys(resolved))
+
+
+def parse_rdepends(out, native_arch=None):
     """Parse `apt-cache rdepends --installed <pkg>` output -> set of
     installed reverse-dependency names."""
     names = set()
@@ -445,13 +505,13 @@ def parse_rdepends(out):
         name = ln.strip().lstrip("|").strip()
         if not name:
             continue
-        name = name.split()[0].split(":")[0]
+        name = normalize_pkg(name.split()[0], native_arch)
         if PKG_RE.match(name):
             names.add(name)
     return names
 
 
-def parse_simulate(out, verb):
+def parse_simulate(out, verb, native_arch=None):
     """Parse apt-get --simulate lines: 'Inst pkg ...' / 'Remv pkg ...'.
 
     verb may be a tuple: apt prints 'Remv' for remove but 'Purg' for
@@ -461,33 +521,45 @@ def parse_simulate(out, verb):
     for ln in out.splitlines():
         parts = ln.split()
         if len(parts) >= 2 and parts[0] in verbs and PKG_RE.match(parts[1]):
-            names.append(parts[1].split(":")[0])
+            names.append(normalize_pkg(parts[1], native_arch))
     return names
 
 
-def parse_apt_cache_show(out):
-    """Parse apt-cache show stanzas -> {pkg: {Essential, Priority}}."""
-    meta, current = {}, None
+def parse_apt_cache_show(out, native_arch=None):
+    """Parse apt-cache show stanzas -> {pkg: {Essential, Priority,
+    Installed-Size}}. Keys are canonical: bare for native/'all',
+    'name:arch' for foreign architectures (stanza Package: is bare,
+    the architecture is in its Architecture: field)."""
+    meta, current, arch = {}, None, None
     for ln in out.splitlines():
         if ln.startswith("Package: "):
-            current = ln.split(None, 1)[1].strip().split(":")[0]
+            current = ln.split(None, 1)[1].strip()
+            arch = None
             meta.setdefault(current, {})
         elif current and ": " in ln and not ln.startswith(" "):
             key, value = ln.split(": ", 1)
-            if key in ("Essential", "Priority", "Installed-Size"):
+            if key == "Architecture":
+                arch = value.strip()
+            elif key in ("Essential", "Priority", "Installed-Size"):
                 meta[current][key] = value.strip()
+        elif not ln.strip() and current:
+            if arch and arch not in ("all", native_arch):
+                meta[f"{current}:{arch}"] = meta[current]
+            current, arch = None, None
+    if current and arch and arch not in ("all", native_arch):
+        meta[f"{current}:{arch}"] = meta[current]
     return meta
 
 
 def essential_reason(name, meta):
-    m = meta.get(name, {})
+    m = meta.get(name) or meta.get(name.split(":")[0], {})
     if m.get("Essential", "").lower() == "yes":
         return "Essential: yes"
     if m.get("Priority") == "required":
         return "Priority: required"
     if m.get("Priority") == "important" and CRITICAL_NAME_RE.match(name):
         return "Priority: important system package"
-    if CRITICAL_NAME_RE.match(name) and name.split("-")[0] in (
+    if CRITICAL_NAME_RE.match(name.split(":")[0]) and name.split("-")[0] in (
             "linux", "systemd", "init", "grub", "shim"):
         return "kernel/init/boot package"
     return None
@@ -511,7 +583,7 @@ def validate_pkgs(pkgs):
 def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
                 rollback_on_fail=False, dry_run=False, remove_only=False,
                 allow_removals=False):
-    pkgs = validate_pkgs(pkgs)
+    pkgs = [ctx.normalize_pkg(p) for p in validate_pkgs(pkgs)]
     if days is None:
         days = ctx.load_config()["default_days"]
     if days < 1:
@@ -519,21 +591,30 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
     ctx.ensure_dpkg_clean()
     state = ctx.load_state()
     before = ctx.installed_set()
-    already = [p for p in pkgs if p in before]
+    already = [p for p in pkgs
+               if p in before
+               or (":" not in p and resolve_names([p], before))]
     # Pre-flight simulate (always): essential guard + removal guard.
     # apt-get install can REMOVE installed packages that conflict with
     # the new one (e.g. exim4 vs postfix); a trial must never do that
     # silently, and expiry does not bring the removed package back.
-    _, sim, _ = ctx.run(["apt-get", "install", "-y", "--simulate",
-                         "--"] + pkgs, check=False)
-    inst = set(parse_simulate(sim, "Inst"))
+    rc, sim, sim_err = ctx.run(["apt-get", "install", "-y",
+                                "--simulate", "--"] + pkgs,
+                               check=False)
+    if rc != 0:
+        # e.g. "Unable to locate package": never report success (or
+        # run the essential guard) on a failed simulate.
+        raise AptTryError(
+            f"apt-get install --simulate failed (exit {rc}): "
+            f"{(sim_err or sim).strip()}")
+    inst = set(parse_simulate(sim, "Inst", ctx.native_arch()))
     planned = sorted(inst | set(pkgs))
-    removals = sorted(set(parse_simulate(sim, ("Remv", "Purg")))
-                      - inst)
+    removals = sorted(set(parse_simulate(sim, ("Remv", "Purg"),
+                                         ctx.native_arch())) - inst)
     if not force:
         _, show, _ = ctx.run(["apt-cache", "show", "--"] + planned,
                              check=False)
-        meta = parse_apt_cache_show(show)
+        meta = parse_apt_cache_show(show, ctx.native_arch())
         bad = [(p, essential_reason(p, meta)) for p in planned]
         bad = [(p, r) for p, r in bad if r]
         if bad:
@@ -562,11 +643,13 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
             return 0
         _, show, _ = ctx.run(["apt-cache", "show", "--"] + would,
                              check=False)
-        meta = parse_apt_cache_show(show)
+        meta = parse_apt_cache_show(show, ctx.native_arch())
         total_kb = 0
         for p in would:
             try:
-                total_kb += int(meta.get(p, {}).get("Installed-Size", 0))
+                total_kb += int((meta.get(p)
+                                 or meta.get(p.split(":")[0], {}))
+                                .get("Installed-Size", 0))
             except ValueError:
                 pass
         ctx.print(f"[dry-run] Would install {len(would)} package(s) "
@@ -663,21 +746,23 @@ def cmd_keep(ctx, pkgs):
     also resolves virtual names - the provider is in the trial set.
     Keeping a dependency name alone keeps just that package.
     """
-    pkgs = validate_pkgs(pkgs)
+    pkgs = [ctx.normalize_pkg(p) for p in validate_pkgs(pkgs)]
     state = ctx.load_state()
     kept, missing = [], []
     for p in pkgs:
         hit = False
         for t in list(state["trials"]):
-            if p in t["requested"]:
+            if any(same_pkg(p, r) for r in t["requested"]):
                 hit = True
                 kept.extend(x for x in t["installed"] if x not in kept)
                 state["trials"].remove(t)
-            elif p in t["installed"]:
+            elif any(same_pkg(p, x) for x in t["installed"]):
                 hit = True
-                if p not in kept:
-                    kept.append(p)
-                t["installed"] = [x for x in t["installed"] if x != p]
+                for x in [x for x in t["installed"] if same_pkg(p, x)]:
+                    if x not in kept:
+                        kept.append(x)
+                t["installed"] = [x for x in t["installed"]
+                                  if not same_pkg(p, x)]
         if not hit:
             missing.append(p)
     kept = [p for p in dict.fromkeys(kept)]
@@ -696,13 +781,14 @@ def cmd_keep(ctx, pkgs):
 
 
 def cmd_extend(ctx, pkg, days=None, until=None):
-    pkg = validate_pkgs([pkg])[0]
+    pkg = ctx.normalize_pkg(validate_pkgs([pkg])[0])
     if (days is None) == (until is None):
         raise AptTryError("extend needs exactly one of --days N or "
                           "--until YYYY-MM-DD")
     state = ctx.load_state()
     hits = [t for t in state["trials"]
-            if pkg in t["requested"] or pkg in t["installed"]]
+            if any(same_pkg(pkg, x)
+                   for x in t["requested"] + t["installed"])]
     if not hits:
         raise AptTryError(f"{pkg} is not in any trial")
     if until is not None:
@@ -739,7 +825,9 @@ def cmd_extend(ctx, pkg, days=None, until=None):
 def trial_view(ctx, t, sizes=None):
     left = t["deadline"] - ctx.now
     sizes = sizes or {}
-    size_kb = sum(sizes.get(p, 0) for p in t["installed"])
+    size_kb = sum(sizes.get(p, 0) if p in sizes else
+                  sum(v for k, v in sizes.items() if same_pkg(p, k))
+                  for p in t["installed"])
     hints = ctx.usage_hints(t)
     return {"id": t["id"], "requested": t["requested"],
             "installed": t["installed"], "created": t["created"],
@@ -810,9 +898,11 @@ def purge_trial(ctx, state, trial, dry_run=False, yes=False):
     verb = "remove" if remove_only else "purge"
     # remove-only trials keep config files: rc-state packages are
     # already removed, their configs stay by design.
-    candidates = [p for p in trial["installed"]
-                  if p in installed
-                  or (p in rc_state and not remove_only)]
+    # Resolve recorded names onto actual installed names: legacy
+    # state holds bare names, foreign-arch packages are 'name:arch'.
+    universe = installed if remove_only else installed | rc_state
+    candidates = resolve_names(trial["installed"], universe)
+    trial_set |= set(candidates)
     protected = {}  # pkg -> reason
     for p in candidates:
         if p in manual:
@@ -823,9 +913,17 @@ def purge_trial(ctx, state, trial, dry_run=False, yes=False):
     for p in candidates:
         if p in protected or p in rc_state:
             continue
-        _, out, _ = ctx.run(["apt-cache", "rdepends", "--installed",
-                             "--", p], check=False)
-        outside = (parse_rdepends(out) & installed) - trial_set
+        # Only hard dependencies protect: Recommends/Suggests/
+        # Conflicts/Breaks/Replaces/Enhances do not break without
+        # this package, so they must not make a trial permanent.
+        _, out, _ = ctx.run(
+            ["apt-cache", "rdepends", "--installed",
+             "--no-recommends", "--no-suggests", "--no-conflicts",
+             "--no-breaks", "--no-replaces", "--no-enhances",
+             "--", p], check=False)
+        outside = (set(resolve_names(
+            parse_rdepends(out, ctx.native_arch()), installed))
+            - trial_set)
         if outside:
             protected[p] = ("needed by installed package(s) outside "
                             "trial: " + ", ".join(sorted(outside)))
@@ -843,8 +941,9 @@ def purge_trial(ctx, state, trial, dry_run=False, yes=False):
             purge = []
         else:
             # apt prints 'Purg' in purge mode, 'Remv' in remove mode.
-            outside_remv = (set(parse_simulate(sim, ("Remv", "Purg")))
-                            - set(purge))
+            outside_remv = (set(parse_simulate(
+                sim, ("Remv", "Purg"), ctx.native_arch()))
+                - set(purge))
             if outside_remv:
                 for p in list(purge):
                     protected[p] = ("purge would also remove outside "
@@ -931,6 +1030,15 @@ def cmd_check(ctx, dry_run=False, yes=False):
         ctx.print("No expired trials.")
         ctx.log("check finished: no expired trials")
         return 0
+    if not dry_run:
+        # Never purge into a broken dpkg state (the timer runs this
+        # unattended). Skipped when nothing expired, above, so the
+        # 24h expiry warnings are still sent.
+        try:
+            ctx.ensure_dpkg_clean()
+        except AptTryError:
+            ctx.log("check aborted: dpkg --audit not clean")
+            raise
     failures = 0
     for t in expired:
         hints = ctx.usage_hints(t)
@@ -974,10 +1082,12 @@ def cmd_check(ctx, dry_run=False, yes=False):
     return 1 if failures else 0
 
 def cmd_remove(ctx, pkg, yes=False):
-    pkg = validate_pkgs([pkg])[0]
+    pkg = ctx.normalize_pkg(validate_pkgs([pkg])[0])
+    ctx.ensure_dpkg_clean()  # never purge into a broken dpkg state
     state = ctx.load_state()
     hits = [t for t in state["trials"]
-            if pkg in t["requested"] or pkg in t["installed"]]
+            if any(same_pkg(pkg, x)
+                   for x in t["requested"] + t["installed"])]
     if not hits:
         raise AptTryError(f"{pkg} is not in any trial")
     failures = 0
@@ -1017,9 +1127,11 @@ def cmd_doctor(ctx, fix=False, as_json=False):
         manual = ctx.manual_set()
         dead = []
         for t in state["trials"]:
-            present = [p for p in t["installed"]
-                       if p in installed or p in rc_state]
-            missing = [p for p in t["installed"] if p not in present]
+            present = resolve_names(t["installed"],
+                                    installed | rc_state)
+            missing = [p for p in t["installed"]
+                       if not resolve_names([p],
+                                            installed | rc_state)]
             if t["installed"] and not present:
                 dead.append(t)
                 issue("warn", f"trial {t['id']} "

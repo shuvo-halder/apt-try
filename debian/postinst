@@ -1,0 +1,39 @@
+#!/bin/sh
+# apt-try postinst.
+#   configure: if trial state survived a remove/reinstall cycle,
+#              restore the timer units + NeverAutoRemove shield so
+#              existing trials resume expiring (postrm remove deletes
+#              the units/shield but keeps the state). Fresh installs
+#              with no state do nothing - the timer is installed by
+#              the first trial. Never fail the install over this.
+set -e
+case "$1" in
+    configure)
+        # postrm remove also deletes the logrotate entry, and dpkg
+        # does not restore a deleted conffile on reinstall.
+        if [ ! -e /etc/logrotate.d/apt-try ] && [ -d /etc/logrotate.d ]; then
+            cat > /etc/logrotate.d/apt-try <<'EOF'
+/var/log/apt-try.log {
+    monthly
+    rotate 6
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0644 root root
+}
+EOF
+        fi
+        if [ -f /var/lib/apt-try/state.json ] \
+                && grep -q '"deadline"' /var/lib/apt-try/state.json \
+                && [ -x /usr/bin/apt-try ]; then
+            # doctor --fix rewrites the shield + timer units and
+            # re-enables the timer; dead trials are dropped.
+            if ! /usr/bin/apt-try doctor --fix >/dev/null 2>&1; then
+                echo "apt-try: warning: could not restore trial" \
+                     "timer/shield; run 'sudo apt-try doctor --fix'" >&2
+            fi
+        fi
+        ;;
+esac
+exit 0

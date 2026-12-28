@@ -9,7 +9,7 @@ tool. No dependencies, no build step.
 git clone https://github.com/shuvo-halder/apt-try
 cd apt-try
 make test        # stubbed apt-get/apt-mark/dpkg-query, no root needed
-make deb         # build dist/apt-try_0.3.2_all.deb
+make deb         # build dist/apt-try_0.4.0_all.deb
 ```
 
 ## Ground rules
