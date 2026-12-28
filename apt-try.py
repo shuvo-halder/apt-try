@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 HISTORY_CAP = 500
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$")
 NOTIFY_KEYS = {"email", "smtp_host", "smtp_port", "smtp_from",
@@ -439,11 +439,15 @@ def parse_rdepends(out):
 
 
 def parse_simulate(out, verb):
-    """Parse apt-get --simulate lines: 'Inst pkg ...' / 'Remv pkg ...'."""
+    """Parse apt-get --simulate lines: 'Inst pkg ...' / 'Remv pkg ...'.
+
+    verb may be a tuple: apt prints 'Remv' for remove but 'Purg' for
+    purge, so the purge guard must accept both."""
+    verbs = (verb,) if isinstance(verb, str) else tuple(verb)
     names = []
     for ln in out.splitlines():
         parts = ln.split()
-        if len(parts) >= 2 and parts[0] == verb and PKG_RE.match(parts[1]):
+        if len(parts) >= 2 and parts[0] in verbs and PKG_RE.match(parts[1]):
             names.append(parts[1].split(":")[0])
     return names
 
@@ -552,8 +556,9 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
     if failed and new and rollback_on_fail:
         ctx.warn(f"warning: apt-get install failed (exit {rc}): "
                  f"{(err or out).strip()}")
+        # Only the recorded diff is purged: a system-wide autoremove
+        # would also delete pre-existing autoremovable packages.
         ctx.run(["apt-get", "purge", "-y", "--"] + new, check=False)
-        ctx.run(["apt-get", "autoremove", "--purge", "-y"], check=False)
         ctx.print("Rolled back partial install: " + ", ".join(new))
         ctx.log(f"install failed, rolled back: {', '.join(new)}")
         return 1
@@ -780,15 +785,24 @@ def purge_trial(ctx, state, trial, dry_run=False, yes=False):
     # Final simulate guard: if apt would remove anything outside the
     # purge set, protect everything it implicates and re-simulate once.
     if purge:
-        _, sim, _ = ctx.run(["apt-get", verb, "--simulate", "-y",
-                             "--"] + purge, check=False)
-        outside_remv = set(parse_simulate(sim, "Remv")) - set(purge)
-        if outside_remv:
+        rc, sim, sim_err = ctx.run(["apt-get", verb, "--simulate", "-y",
+                                    "--"] + purge, check=False)
+        if rc != 0:
+            # Cannot verify what apt would remove: protect everything.
             for p in list(purge):
-                protected[p] = ("purge would also remove outside "
-                                "package(s): "
-                                + ", ".join(sorted(outside_remv)))
+                protected[p] = (f"simulate guard failed (exit {rc}): "
+                                f"{(sim_err or sim).strip()}")
             purge = []
+        else:
+            # apt prints 'Purg' in purge mode, 'Remv' in remove mode.
+            outside_remv = (set(parse_simulate(sim, ("Remv", "Purg")))
+                            - set(purge))
+            if outside_remv:
+                for p in list(purge):
+                    protected[p] = ("purge would also remove outside "
+                                    "package(s): "
+                                    + ", ".join(sorted(outside_remv)))
+                purge = []
     if dry_run:
         ctx.print(f"[dry-run] trial {trial['id']}: would {verb} "
                   f"{', '.join(purge) or '(nothing)'}"
@@ -802,10 +816,10 @@ def purge_trial(ctx, state, trial, dry_run=False, yes=False):
         ctx.print("Skipped.")
         return None, sorted(protected)
     if purge:
+        # Only the recorded diff is removed. No system-wide
+        # autoremove: it would delete pre-existing autoremovable
+        # packages (and their configs) outside the trial.
         ctx.run(["apt-get", verb, "-y", "--"] + purge)
-        auto = ["apt-get", "autoremove", "-y"] if remove_only else \
-            ["apt-get", "autoremove", "--purge", "-y"]
-        ctx.run(auto, check=False)
     if protected:
         # Mark manual: they belong to the system now, shield removal
         # must not expose them to autoremove.

@@ -27,6 +27,8 @@ class StubRunner:
         self.purge_fail = set()
         self.rc = set()         # config-files state packages
         self.simulate_remv_extra = []
+        self.simulate_fail = False
+        self.autoremovable = set()  # pre-existing, outside any trial
         self.sizes = {"htop": 200, "libnl-3-200": 824,
                       "nginx": 1024, "nginx-common": 512}
         self.services_enabled = set()
@@ -92,8 +94,16 @@ class StubRunner:
         if cmd[:2] == ["apt-get", "purge"]:
             pkgs = [p for p in cmd[2:] if not p.startswith("-")]
             if "--simulate" in cmd:
-                return 0, "".join(f"Remv {p} [1.0]\n" for p in
-                                  pkgs + self.simulate_remv_extra), ""
+                if self.simulate_fail:
+                    return 100, "", "E: simulated simulate failure"
+                # Real apt prints 'Purg' in purge mode, and lists
+                # dependents it would remove too.
+                dependents = [p for p, deps in DEPS.items()
+                              if p in self.installed and p not in pkgs
+                              and set(deps) & set(pkgs)]
+                return 0, "".join(f"Purg {p} [1.0]\n" for p in
+                                  pkgs + dependents
+                                  + self.simulate_remv_extra), ""
             if self.purge_fail & set(pkgs):
                 return 100, "", "E: simulated purge failure"
             self.installed -= set(pkgs)
@@ -109,6 +119,9 @@ class StubRunner:
             self.rc |= set(pkgs)  # configs kept
             return 0, "", ""
         if cmd[:2] == ["apt-get", "autoremove"]:
+            # System-wide: would delete pre-existing orphans too.
+            self.installed -= self.autoremovable
+            self.autoremovable = set()
             return 0, "", ""
         return 0, "", ""
 
@@ -187,7 +200,9 @@ class AptTryTest(unittest.TestCase):
         self.ctx.now = NOW + 8 * 86400
         apt_try.cmd_check(self.ctx, yes=True)
         self.assertIn("htop", self.stub.installed)       # protected
-        self.assertNotIn("libnl-3-200", self.stub.installed)
+        # Its dependency must NOT be purged either: real apt would
+        # remove the manually marked htop along with it.
+        self.assertIn("libnl-3-200", self.stub.installed)
 
     def test_check_dry_run_purges_nothing(self):
         self.install_htop()
@@ -264,6 +279,37 @@ class AptTryTest(unittest.TestCase):
         apt_try.cmd_check(self.ctx, yes=True)
         self.assertIn("htop", self.stub.installed)
         self.assertIn("bash", self.stub.installed)
+
+    def test_simulate_failure_protects_all(self):
+        self.install_htop()
+        self.stub.simulate_fail = True
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertIn("htop", self.stub.installed)
+        self.assertIn("libnl-3-200", self.stub.installed)
+
+    def test_preexisting_autoremovable_survives_expiry(self):
+        self.stub.installed.add("old-orphan")
+        self.stub.autoremovable = {"old-orphan"}
+        self.install_htop()
+        self.ctx.now = NOW + 8 * 86400
+        apt_try.cmd_check(self.ctx, yes=True)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertIn("old-orphan", self.stub.installed)
+        self.assertFalse(any(c[:2] == ["apt-get", "autoremove"]
+                             for c in self.stub.calls))
+
+    def test_preexisting_autoremovable_survives_rollback(self):
+        self.stub.installed.add("old-orphan")
+        self.stub.autoremovable = {"old-orphan"}
+        self.stub.install_fail = True
+        rc = apt_try.cmd_install(self.ctx, ["htop"], no_timer=True,
+                                 rollback_on_fail=True)
+        self.assertEqual(rc, 1)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertIn("old-orphan", self.stub.installed)
+        self.assertFalse(any(c[:2] == ["apt-get", "autoremove"]
+                             for c in self.stub.calls))
 
     def test_essential_refused_and_force(self):
         self.stub.meta["htop"] = ("yes", "required")
