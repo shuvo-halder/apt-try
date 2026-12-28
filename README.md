@@ -238,7 +238,7 @@ and `/var/lib/apt-try` manually if you want them gone).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run tests with `make test`
-(41 tests, stubbed apt — no root or network needed).
+(44 tests, stubbed apt — no root or network needed).
 
 Ground rules: stdlib only, never purge anything outside the recorded
 install diff, manual mark always wins, clear errors over guessing.

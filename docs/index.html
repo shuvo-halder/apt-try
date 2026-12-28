@@ -3,27 +3,299 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>apt-try — trial apt installs that auto-purge</title>
+<title>apt-try — Trial apt Installs That Auto-Purge | Ubuntu, Debian, Kali</title>
+<meta name="description" content="apt-try gives every apt package you install 'just to try it' an expiry date. Trial-install packages on Ubuntu, Debian or Kali; if you never say keep, they and their dependencies are purged automatically. Signed APT repository, MIT, Python stdlib only.">
+<meta name="keywords" content="apt-try, apt trial install, auto-purge packages, Ubuntu, Debian, Kali Linux, apt-mark, package cleanup, remove unused packages, systemd timer, sysadmin, DevOps, Linux tools">
+<meta name="author" content="Shuvo Halder">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://shuvo-halder.github.io/apt-try/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="apt-try">
+<meta property="og:title" content="apt-try — Trial apt installs that auto-purge if you don't keep them">
+<meta property="og:description" content="Install a package just to try it, with an expiry date. Keep it, extend it, or let the daily timer purge it and everything it pulled in.">
+<meta property="og:url" content="https://shuvo-halder.github.io/apt-try/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="apt-try — Trial apt installs that auto-purge">
+<meta name="twitter:description" content="Expiry dates for apt trial installs on Ubuntu, Debian and Kali. Signed APT repository, safety guards, MIT license.">
+<meta name="theme-color" content="#07152E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307152E'/%3E%3Cpath d='M18 44 32 16l14 28h-9l-5-11-5 11z' fill='%2300D4FF'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"apt-try","applicationCategory":"DeveloperApplication","operatingSystem":"Ubuntu, Debian, Kali Linux","softwareVersion":"0.3.1","description":"Trial apt installs that auto-purge if you don't keep them. Every trial gets an expiry date; a daily systemd timer purges expired trials and the dependencies they pulled in.","url":"https://shuvo-halder.github.io/apt-try/","downloadUrl":"https://github.com/shuvo-halder/apt-try/releases","author":{"@type":"Person","name":"Shuvo Halder","url":"https://github.com/shuvo-halder"},"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Two trials share a dependency — what happens?","acceptedAnswer":{"@type":"Answer","text":"The reverse-dependency guard protects the shared dependency while the other trial's package still needs it: it is kept, marked manual and reported at purge time. The rest of the expiring trial is still purged."}},
+{"@type":"Question","name":"I kept a package but its dependencies were purged?","acceptedAnswer":{"@type":"Answer","text":"They were not: apt-try keep keeps the whole trial set, dependencies included, and marks them manual. Keeping a dependency name alone keeps just that one package."}},
+{"@type":"Question","name":"Why was my trial refused as essential?","acceptedAnswer":{"@type":"Answer","text":"Trials of Essential: yes, Priority: required, or kernel/init/boot packages are refused because purging them on expiry could break the system. --force overrides, at your own risk."}},
+{"@type":"Question","name":"I use the package every day — will apt-try notice?","acceptedAnswer":{"@type":"Answer","text":"list and the expiry warning show usage hints, but apt-try never auto-keeps: silence still means purge. Keep or extend it."}},
+{"@type":"Question","name":"Config files I edited got deleted on expiry. How do I keep configs?","acceptedAnswer":{"@type":"Answer","text":"Default expiry is purge. Use install --remove-only for trials whose config files you want kept, or keep the package."}},
+{"@type":"Question","name":"How do I uninstall apt-try?","acceptedAnswer":{"@type":"Answer","text":"sudo apt remove apt-try removes the timer units, shield and logrotate entry but keeps state, history, config and log. sudo apt purge apt-try deletes those too."}}
+]}
+</script>
 <style>
-body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1a1a2e;background:#f7f9fc}
-h1{margin-bottom:0} .tag{color:#555;margin-top:4px}
-pre{background:#0d1b2e;color:#d6e9ff;padding:16px;border-radius:8px;overflow-x:auto}
-a{color:#087bff}
+:root{--bg:#07152E;--bg2:#0B1F42;--card:#0E2650;--line:#1D3A6E;--blue:#087BFF;--cyan:#00D4FF;--text:#EAF2FF;--muted:#A9BEDD;--code:#04101F;--ok:#2EE6A8;--warn:#FFC857}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;background:linear-gradient(180deg,var(--bg) 0,#050E20 100%);color:var(--text);line-height:1.65}
+a{color:var(--cyan)}a:hover{color:#7FE7FF}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px;border-radius:4px}
+.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:12px;background:var(--cyan);color:#02101F;padding:8px 14px;z-index:99;font-weight:700}
+nav{position:sticky;top:0;z-index:50;background:rgba(7,21,46,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:18px;padding:10px 20px;max-width:1080px;margin:auto;flex-wrap:wrap}
+.logo{font-weight:800;font-size:1.15rem;color:#fff;text-decoration:none;display:flex;gap:9px;align-items:center}
+.logo svg{width:28px;height:28px}
+nav ul{display:flex;gap:4px;list-style:none;margin:0 0 0 auto;padding:0;flex-wrap:wrap}
+nav ul a{color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:8px;font-size:.93rem}
+nav ul a:hover{background:var(--card);color:#fff}
+main{max-width:1080px;margin:auto;padding:0 20px 70px}
+.hero{text-align:center;padding:64px 10px 44px}
+.badge{display:inline-block;border:1px solid var(--blue);color:var(--cyan);border-radius:999px;padding:3px 14px;font-size:.85rem;font-weight:600}
+h1{font-size:clamp(2.4rem,6vw,4rem);margin:16px 0 6px;line-height:1.08}
+h1 .grad{background:linear-gradient(90deg,var(--blue),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.tag{font-size:clamp(1.05rem,2.4vw,1.3rem);color:var(--muted);max-width:720px;margin:10px auto 26px}
+h2{font-size:1.75rem;margin:54px 0 14px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:1.15rem;margin:26px 0 8px;color:#fff}
+p,li{color:var(--muted)}strong{color:var(--text)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--card);padding:1px 6px;border-radius:5px;color:#BFE9FF;font-size:.92em}
+.code{position:relative;background:var(--code);border:1px solid var(--line);border-radius:12px;margin:14px 0;text-align:left}
+.code pre{margin:0;padding:16px 18px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9rem;line-height:1.55;color:#D6E9FF}
+.code pre code{background:none;padding:0;color:inherit}
+.copy{position:absolute;top:8px;right:8px;background:var(--card);color:var(--cyan);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer;font-size:.82rem;font-weight:600}
+.copy:hover{background:var(--blue);color:#fff}
+.hero .code{max-width:760px;margin:0 auto}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:24px}
+.btn{display:inline-block;padding:11px 24px;border-radius:10px;font-weight:700;text-decoration:none}
+.btn.primary{background:linear-gradient(90deg,var(--blue),#00A8E8);color:#fff}
+.btn.ghost{border:1px solid var(--line);color:var(--cyan)}
+.stats{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 20px;min-width:140px}
+.stat b{display:block;font-size:1.3rem;color:#fff}.stat span{color:var(--muted);font-size:.85rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:18px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h3{margin-top:0}.card p{margin:0}
+.card .ico{width:34px;height:34px;margin-bottom:10px}
+.steps{counter-reset:step;list-style:none;padding:0}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px 18px 66px;margin:12px 0;position:relative}
+.steps li::before{counter-increment:step;content:counter(step);position:absolute;left:18px;top:16px;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#02101F;font-weight:800;display:flex;align-items:center;justify-content:center}
+table{width:100%;border-collapse:collapse;margin:16px 0;font-size:.95rem;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+th{background:var(--bg2);color:#fff}td{color:var(--muted)}td:first-child{white-space:nowrap}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:10px 0}
+summary{cursor:pointer;font-weight:700;color:#fff}
+details p{margin:10px 0 4px}
+.note{border-left:4px solid var(--warn);background:rgba(255,200,87,.08);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0}
+.note p{margin:0}
+footer{border-top:1px solid var(--line);padding:34px 20px;text-align:center;color:var(--muted)}
+footer a{margin:0 10px}
+@media(max-width:640px){.hero{padding-top:40px}nav ul{display:none}.steps li{padding-left:58px}}
 </style>
 </head>
 <body>
-<h1>apt-try</h1>
-<p class="tag">Trial apt installs that auto-purge if you don't keep them — try packages without bloating your Ubuntu/Debian/Kali system.</p>
-<h2>Install (signed APT repository)</h2>
-<pre>curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
+<a class="skip" href="#main">Skip to content</a>
+<nav aria-label="Main navigation">
+<div class="wrap">
+<a class="logo" href="#top" aria-label="apt-try home"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0B1F42"/><path d="M18 44 32 16l14 28h-9l-5-11-5 11z" fill="#00D4FF"/></svg>apt-try</a>
+<ul>
+<li><a href="#why">Why</a></li><li><a href="#how">How it works</a></li><li><a href="#install">Install</a></li><li><a href="#quickstart">Quickstart</a></li><li><a href="#commands">Commands</a></li><li><a href="#safety">Safety</a></li><li><a href="#config">Config</a></li><li><a href="#faq">FAQ</a></li><li><a href="https://github.com/shuvo-halder/apt-try">GitHub</a></li>
+</ul>
+</div>
+</nav>
+<main id="main">
+<header class="hero" id="top">
+<span class="badge">v0.3.1 · Ubuntu · Debian · Kali · MIT</span>
+<h1>Trial apt installs<br>that <span class="grad">auto-purge</span></h1>
+<p class="tag">You install a package “just to try it”. Three months later it is still there, with all its dependencies, and you no longer remember why. <strong>apt-try gives every trial an expiry date.</strong></p>
+<div class="code"><button class="copy" data-copy="hero-cmd" aria-label="Copy install commands">Copy</button><pre id="hero-cmd"><code>curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
+echo "deb [signed-by=/usr/share/keyrings/apt-try.gpg] https://shuvo-halder.github.io/apt-try stable main" | sudo tee /etc/apt/sources.list.d/apt-try.list
+sudo apt update &amp;&amp; sudo apt install apt-try
+sudo apt-try install htop   # 7-day trial — purge itself unless you keep it</code></pre></div>
+<div class="cta">
+<a class="btn primary" href="#install">Install apt-try</a>
+<a class="btn ghost" href="https://github.com/shuvo-halder/apt-try">View on GitHub</a>
+<a class="btn ghost" href="https://github.com/shuvo-halder/apt-try/releases">Releases</a>
+</div>
+<div class="stats" aria-label="Project facts">
+<div class="stat"><b>44</b><span>unit tests</span></div>
+<div class="stat"><b>0</b><span>dependencies (stdlib)</span></div>
+<div class="stat"><b>Python ≥ 3.8</b><span>single file</span></div>
+<div class="stat"><b>Signed</b><span>APT repository</span></div>
+</div>
+</header>
+<section id="why" aria-labelledby="why-h">
+<h2 id="why-h">Why apt-try?</h2>
+<p>Every Linux user has a graveyard of packages installed for one experiment and never removed — plus every dependency they dragged in. <code>apt autoremove</code> cannot help: you installed them on purpose, so they are marked manual. apt-try flips the default: <strong>a trial expires unless you explicitly keep it.</strong></p>
+<div class="grid">
+<article class="card"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#00D4FF" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><h3>Expiry by default</h3><p>7 days by default, or set your own deadline. Silence means purge — no forgotten packages.</p></article>
+<article class="card"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#00D4FF" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 4-3.5 7.5-8 9-4.5-1.5-8-5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><h3>Only the trial is purged</h3><p>apt-try records the exact install diff. Pre-existing and manually marked packages are never removed.</p></article>
+<article class="card"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#00D4FF" stroke-width="2" aria-hidden="true"><path d="M4 17l6-6-6-6M12 19h8"/></svg><h3>One command</h3><p><code>install</code>, <code>keep</code>, <code>extend</code>, <code>list</code> — with bash/zsh completions and <code>--json</code> output for scripts.</p></article>
+<article class="card"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#00D4FF" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8M10 21a2 2 0 004 0"/></svg><h3>Warned before purge</h3><p>Optional email, webhook or Telegram warning 24 hours before expiry, and a notice after purging.</p></article>
+</div>
+</section>
+
+<section id="how" aria-labelledby="how-h">
+<h2 id="how-h">How it works</h2>
+<ol class="steps">
+<li><strong>Install-diff snapshot.</strong> <code>install</code> snapshots the installed-package set, runs <code>apt-get install</code>, and diffs — so apt-try knows exactly which packages the trial brought in (requested + dependencies). Installing something already present records no trial.</li>
+<li><strong>Auto-mark + shield.</strong> Trial packages are marked <code>auto</code> (<code>apt-mark auto</code>) and recorded in <code>/var/lib/apt-try/state.json</code> with a deadline. An <code>APT::NeverAutoRemove</code> shield (<code>/etc/apt/apt.conf.d/99apt-try</code>) protects them from a stray <code>apt autoremove</code> before the deadline.</li>
+<li><strong>Daily timer.</strong> A systemd timer (<code>apt-try.timer</code>) runs <code>apt-try check --yes</code> once a day, logging to <code>/var/log/apt-try.log</code>.</li>
+<li><strong>Safe expiry purge.</strong> On expiry, apt-try purges only the recorded set — after reverse-dependency and simulate guards confirm nothing outside the trial would be removed. It never runs a system-wide <code>apt-get autoremove</code>, so pre-existing autoremovable packages outside the trial are untouched.</li>
+</ol>
+</section>
+
+<section id="install" aria-labelledby="install-h">
+<h2 id="install-h">Install</h2>
+<p>Requires Python ≥ 3.8 (stdlib only, no dependencies) and apt/dpkg — Ubuntu, Debian, Kali and derivatives.</p>
+<h3>1. Signed APT repository (recommended)</h3>
+<div class="code"><button class="copy" data-copy="install-repo" aria-label="Copy APT repository install commands">Copy</button><pre id="install-repo"><code>curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
 echo "deb [signed-by=/usr/share/keyrings/apt-try.gpg] https://shuvo-halder.github.io/apt-try stable main" | sudo tee /etc/apt/sources.list.d/apt-try.list
 sudo apt update
-sudo apt install apt-try</pre>
-<h2>Use</h2>
-<pre>sudo apt-try install htop        # 7-day trial
-apt-try list                     # trials and days left
-sudo apt-try keep htop           # keep it permanently
-sudo apt-try extend htop --days 7</pre>
-<p>Source, issues and releases: <a href="https://github.com/shuvo-halder/apt-try">github.com/shuvo-halder/apt-try</a> · by Shuvo Halder, MIT license.</p>
+sudo apt install apt-try</code></pre></div>
+<h3>2. .deb from GitHub Releases</h3>
+<div class="code"><button class="copy" data-copy="install-deb" aria-label="Copy deb install command">Copy</button><pre id="install-deb"><code># download apt-try_0.3.1_all.deb from https://github.com/shuvo-halder/apt-try/releases
+sudo apt install ./apt-try_0.3.1_all.deb</code></pre></div>
+<h3>3. From source</h3>
+<div class="code"><button class="copy" data-copy="install-src" aria-label="Copy source install commands">Copy</button><pre id="install-src"><code>git clone https://github.com/shuvo-halder/apt-try
+cd apt-try &amp;&amp; sudo make install</code></pre></div>
+</section>
+
+<section id="quickstart" aria-labelledby="quickstart-h">
+<h2 id="quickstart-h">Quickstart — sample session</h2>
+<div class="code"><button class="copy" data-copy="sample" aria-label="Copy sample session commands">Copy</button><pre id="sample"><code>$ sudo apt-try install --dry-run htop
+[dry-run] Would install 2 package(s) as a 7-day trial (1.0 MB installed size): htop, libnl-3-200
+[dry-run] Nothing installed, no trial recorded.
+$ sudo apt-try install htop
+Trial a1b2c3d4: htop (2 package(s) installed) - auto-purge in 7 day(s) unless you run: apt-try keep htop
+$ apt-try list
+a1b2c3d4  htop  [6.9 day(s) left]  1.0 MB  on expiry: purge  packages: htop, libnl-3-200
+$ sudo apt-try extend htop --days 7
+Extended trial a1b2c3d4 (htop) to 2027-01-08 10:00 UTC
+$ sudo apt-try keep htop
+Kept (marked manual, removed from trial): htop, libnl-3-200
+$ apt-try history
+2026-12-24 10:00 UTC  install  htop
+2026-12-24 10:01 UTC  extend   htop
+2026-12-24 10:02 UTC  keep     htop
+$ apt-try doctor
+doctor: OK - state, shield and timer are consistent.</code></pre></div>
+<p>Everyday flow: <code>sudo apt-try install --days 3 nginx</code> for a 3-day trial, <code>apt-try list</code> to see what is on trial and how long is left, <code>sudo apt-try keep nginx</code> to keep it permanently, <code>sudo apt-try remove nginx</code> to purge it now, and <code>sudo apt-try check</code> to purge expired trials (the timer does this daily).</p>
+</section>
+<section id="commands" aria-labelledby="commands-h">
+<h2 id="commands-h">Command reference</h2>
+<p><code>apt-try [--root PATH] [--json] &lt;command&gt;</code> — mutating commands need root; apt-try re-execs itself with <code>sudo</code> if needed. <code>--json</code> works with <code>list</code>, <code>history</code> and <code>doctor</code> for scripting.</p>
+<table>
+<thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><code>install [--days N] [--no-timer] [--force] [--rollback-on-fail] [--dry-run] [--remove-only] &lt;pkg...&gt;</code></td><td>Trial-install packages (default 7 days). <code>--dry-run</code> previews the would-install set and size, installing nothing. <code>--remove-only</code> keeps config files on expiry. <code>--rollback-on-fail</code> purges a partial install immediately instead of recording it. Essential packages are refused unless <code>--force</code>.</td></tr>
+<tr><td><code>keep &lt;pkg...&gt;</code></td><td>Keep trial packages permanently (mark manual). Keeping a requested package keeps its whole trial set, dependencies included.</td></tr>
+<tr><td><code>extend [--days N | --until YYYY-MM-DD] &lt;pkg&gt;</code></td><td>Push a trial deadline out, by days or to a date.</td></tr>
+<tr><td><code>list | status</code></td><td>Active trials: days left, installed size, expiry mode, advisory usage hints (binary accessed since the trial started, or a same-named service enabled). Hints never auto-keep.</td></tr>
+<tr><td><code>check [--dry-run] [--yes]</code></td><td>Purge expired trials — the timer runs this daily with <code>--yes</code>. <code>--dry-run</code> shows the purge set without touching anything. Sends the 24h warning / after-purge notice if <code>[notify]</code> is configured.</td></tr>
+<tr><td><code>remove [--yes] &lt;pkg&gt;</code></td><td>Purge a trial now, before its deadline.</td></tr>
+<tr><td><code>history [-n N]</code></td><td>Past install/keep/extend/expire/purge events (default last 20), from <code>/var/lib/apt-try/history.jsonl</code> (capped at 500 events).</td></tr>
+<tr><td><code>doctor [--fix]</code></td><td>Reconcile state against installed/manual packages, the NeverAutoRemove shield and timer units; report drift. <code>--fix</code> repairs shield/timer drift and drops dead trials.</td></tr>
+</tbody>
+</table>
+<p>Exit codes: <code>0</code> success (doctor: no unfixable drift) · <code>1</code> partial failure or doctor drift · <code>2</code> usage/state error (invalid package name, corrupt state, root required, essential package refused). Environment overrides: <code>APT_TRY_STATE</code>, <code>APT_TRY_HISTORY</code>, <code>APT_TRY_CONFIG</code>, <code>APT_TRY_NOW</code> (testing), <code>APT_TRY_NO_SUDO</code>. <code>--root PATH</code> operates on a mounted rootfs/fixture. Full details: <code>man apt-try</code>.</p>
+</section>
+
+<section id="safety" aria-labelledby="safety-h">
+<h2 id="safety-h">Safety guards</h2>
+<p>A tool that deletes packages unattended has to be conservative. apt-try's rules:</p>
+<ul>
+<li><strong>Pre-existing packages are never purged</strong> — only the install diff is recorded.</li>
+<li><strong>Manual mark wins</strong> — if you <code>apt-mark manual &lt;pkg&gt;</code> (or <code>apt-try keep</code>) after the trial started, that package is protected at purge time and reported, never removed.</li>
+<li><strong>Reverse-dependency guard</strong> — before purging, apt-try checks <code>apt-cache rdepends --installed</code> and an <code>apt-get purge --simulate</code>. A trial package needed by an installed package outside the trial is protected (kept + marked manual + reported); purge never removes packages outside the trial set. If the simulate itself fails, everything is protected.</li>
+<li><strong>No system-wide autoremove</strong> — expiry and rollback remove only the recorded diff, so pre-existing autoremovable packages survive (fixed in 0.3.1).</li>
+<li><strong>Keep keeps deps</strong> — dependency attribution inside one install diff is ambiguous, so <code>keep</code> keeps the whole set; this also resolves virtual package names to their provider.</li>
+<li><strong>Essential guard</strong> — trials of <code>Essential: yes</code>, <code>Priority: required</code>, or kernel/init/boot packages are refused unless <code>--force</code>.</li>
+<li><strong>Partial installs</strong> — if <code>apt-get install</code> fails half-way, what did get installed is recorded as a trial (clearly reported) so it still gets cleaned up, or purged immediately with <code>--rollback-on-fail</code>. A broken dpkg state (<code>dpkg --audit</code>) refuses mutating commands, and one failing trial never blocks other expired trials in <code>check</code>.</li>
+<li>Interactive <code>check</code>/<code>remove</code> ask before purging; the timer uses <code>--yes</code>. State writes are atomic, a corrupt state file stops apt-try with a clear error instead of guessing, a lock file prevents concurrent runs, package names are validated, and apt is always invoked without a shell.</li>
+</ul>
+</section>
+
+<section id="config" aria-labelledby="config-h">
+<h2 id="config-h">Configuration &amp; notifications</h2>
+<p><code>/etc/apt-try.conf</code> (example shipped as <code>packaging/apt-try.conf.example</code>):</p>
+<div class="code"><button class="copy" data-copy="conf" aria-label="Copy example configuration">Copy</button><pre id="conf"><code>[apt-try]
+default_days = 7
+
+[notify]
+email = you@example.com
+# webhook_url = https://example.com/hook
+# telegram_bot_token = 123456:ABC-DEF
+# telegram_chat_id = 123456789</code></pre></div>
+<p>With <code>[notify]</code> set, <code>check</code> sends a warning <strong>24 hours before</strong> a trial expires (once per trial) and a notice after purging, via email (SMTP), webhook JSON POST, and/or Telegram. Notification failures only warn — they never block a purge decision.</p>
+<h3>Timer &amp; systemd</h3>
+<p>The daily <code>apt-try.timer</code> runs <code>apt-try check --yes</code>; output goes to <code>/var/log/apt-try.log</code> (rotated by <code>/etc/logrotate.d/apt-try</code> when installed from the .deb), and an <code>OnFailure=</code> unit records check failures there. No systemd? Add a daily cron entry instead:</p>
+<div class="code"><button class="copy" data-copy="cron" aria-label="Copy cron fallback">Copy</button><pre id="cron"><code># /etc/cron.d/apt-try — daily expiry check without systemd
+15 4 * * * root apt-try check --yes</code></pre></div>
+<h3>History &amp; doctor</h3>
+<p>Every install/keep/extend/expire/purge is appended to <code>/var/lib/apt-try/history.jsonl</code>; <code>apt-try history</code> shows it. <code>apt-try doctor</code> reconciles state against installed/manual packages, the shield and the timer units — run it any time something looks off, and <code>doctor --fix</code> to repair drift and drop dead trials. Bash and zsh completions ship in <code>completions/</code> and are installed by the .deb / <code>make install</code>.</p>
+</section>
+<section id="faq" aria-labelledby="faq-h">
+<h2 id="faq-h">FAQ</h2>
+<details><summary>Two trials share a dependency — what happens?</summary>
+<p>The reverse-dependency guard protects the shared dependency while the other trial's package still needs it: it is kept, marked manual and reported at purge time. The rest of the expiring trial is still purged. Run <code>apt-try doctor</code> any time to see drift like this.</p></details>
+<details><summary>I kept a package but its dependencies were purged?</summary>
+<p>They were not: <code>apt-try keep &lt;pkg&gt;</code> keeps the whole trial set, dependencies included, and marks them manual. Keeping a dependency name alone keeps just that one package.</p></details>
+<details><summary>Why was my trial refused as “essential”?</summary>
+<p>Trials of <code>Essential: yes</code>, <code>Priority: required</code>, or kernel/init/boot packages (linux-image, systemd, grub, …) are refused because purging them on expiry could break the system. <code>--force</code> overrides, at your own risk.</p></details>
+<details><summary>I use the package every day — will apt-try notice?</summary>
+<p><code>list</code> and the expiry warning show usage hints (binary accessed since trial start, same-named service enabled), but apt-try never auto-keeps: silence still means purge. <code>keep</code> or <code>extend</code> it.</p></details>
+<details><summary>Config files I edited got deleted on expiry.</summary>
+<p>Default expiry is <code>purge</code> — that is the point of a clean trial. Use <code>install --remove-only</code> for trials whose configs you want kept, or <code>keep</code> the package.</p></details>
+<details><summary>How do I uninstall apt-try?</summary>
+<div class="code"><button class="copy" data-copy="uninstall" aria-label="Copy uninstall commands">Copy</button><pre id="uninstall"><code>sudo apt remove apt-try    # units + shield + logrotate removed;
+                           # state/history/config/log KEPT
+sudo apt purge apt-try     # also deletes state, history, config, log</code></pre></div>
+<p>Removing apt-try removes the NeverAutoRemove shield, so trial packages (marked <code>auto</code>) become eligible for <code>apt autoremove</code> until you reinstall (state is kept, trials resume) — <code>apt-try keep</code> anything you want to keep before removing, and avoid <code>autoremove</code> in between. From source: <code>sudo make uninstall</code>, then delete <code>/etc/systemd/system/apt-try.*</code>, <code>/etc/apt/apt.conf.d/99apt-try</code> and <code>/var/lib/apt-try</code> manually if you want them gone.</p></details>
+<details><summary>What are the limitations?</summary>
+<p>Trial granularity is the install diff: shared dependencies are protected by the reverse-dependency guard (kept + marked manual). Purged packages lose their config files unless the trial was <code>--remove-only</code>. The timer is systemd-only (cron fallback above). Honestly: the test suite stubs apt-get/apt-mark/dpkg-query, so a first real-machine run is the remaining validation.</p></details>
+</section>
+
+<section id="changelog" aria-labelledby="changelog-h">
+<h2 id="changelog-h">Changelog</h2>
+<h3>0.3.1 — 2026-12-28 · critical purge-safety fixes</h3>
+<ul>
+<li>Purge simulate guard now accepts apt's <code>Purg</code> lines (it only looked for <code>Remv</code>, so it never triggered in purge mode) and protects everything if the simulate fails. The dependency of a manually marked package is no longer purged.</li>
+<li>Removed the system-wide <code>apt-get autoremove</code> after trial purge and <code>--rollback-on-fail</code> — only the recorded install diff is removed; pre-existing autoremovable packages survive.</li>
+</ul>
+<h3>0.3.0 — 2026-12-24</h3>
+<p>History command, doctor/repair, <code>install --dry-run</code> and <code>--remove-only</code>, trial size + usage hints in list, bash/zsh completions, logrotate, prerm/postrm cleanup, expanded README/man, issue templates.</p>
+<h3>0.2.0 — 2026-12-24</h3>
+<p>Purge safety guards (reverse-dependency + simulate, protected packages marked manual), keep keeps deps, essential-package guard, extend command, <code>/etc/apt-try.conf</code> with notify (email/webhook/Telegram), partial-install recording/rollback, per-trial error isolation, <code>dpkg --audit</code> pre-check.</p>
+<h3>0.1.0 — 2026-12-24</h3>
+<p>Initial release: trial installs with deadline, keep/list/check/remove, manual-mark protection, NeverAutoRemove shield, systemd timer, .deb packaging. Full history in <a href="https://github.com/shuvo-halder/apt-try/blob/main/CHANGELOG.md">CHANGELOG.md</a>. Roadmap: a DNF/Zypper sister mode (<code>dnf-try</code>) sharing the state format.</p>
+</section>
+
+<section id="contributing" aria-labelledby="contributing-h">
+<h2 id="contributing-h">Contributing &amp; license</h2>
+<p>See <a href="https://github.com/shuvo-halder/apt-try/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>. Run tests with <code>make test</code> (stubbed apt — no root or network needed). Ground rules: <strong>stdlib only, never purge anything outside the recorded install diff, manual mark always wins, clear errors over guessing.</strong> Bugs and ideas: <a href="https://github.com/shuvo-halder/apt-try/issues">GitHub Issues</a>.</p>
+<p>apt-try is free software under the <a href="https://github.com/shuvo-halder/apt-try/blob/main/LICENSE">MIT license</a>, by <a href="https://github.com/shuvo-halder">Shuvo Halder</a>. Sister tool: <a href="https://github.com/shuvo-halder/willitboot">willitboot</a> — a pre-reboot safety checker that answers “will this server come back up if I reboot it?”</p>
+<div class="note"><p><strong>Try it safely:</strong> start with <code>sudo apt-try install --dry-run htop</code> to preview a trial, then a real one — and watch it purge itself in 7 days unless you say keep.</p></div>
+</section>
+</main>
+<footer>
+<p>
+<a href="https://github.com/shuvo-halder/apt-try">GitHub</a>·
+<a href="https://github.com/shuvo-halder/apt-try/releases">Releases</a>·
+<a href="https://github.com/shuvo-halder/apt-try/issues">Issues</a>·
+<a href="https://github.com/shuvo-halder/willitboot">willitboot</a>
+</p>
+<p>apt-try v0.3.1 · MIT license · by Shuvo Halder · Trial apt installs that auto-purge if you don't keep them.</p>
+</footer>
+<script>
+document.querySelectorAll('.copy').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    var el=document.getElementById(btn.getAttribute('data-copy'));
+    if(!el)return;
+    var text=el.innerText;
+    function done(){var old=btn.textContent;btn.textContent='Copied!';setTimeout(function(){btn.textContent=old;},1600);}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done).catch(function(){fallback();});}
+    else{fallback();}
+    function fallback(){var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(ta);}
+  });
+});
+</script>
 </body>
 </html>
