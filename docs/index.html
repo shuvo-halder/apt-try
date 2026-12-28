@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>apt-try — trial apt installs that auto-purge</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1a1a2e;background:#f7f9fc}
+h1{margin-bottom:0} .tag{color:#555;margin-top:4px}
+pre{background:#0d1b2e;color:#d6e9ff;padding:16px;border-radius:8px;overflow-x:auto}
+a{color:#087bff}
+</style>
+</head>
+<body>
+<h1>apt-try</h1>
+<p class="tag">Trial apt installs that auto-purge if you don't keep them — try packages without bloating your Ubuntu/Debian/Kali system.</p>
+<h2>Install (signed APT repository)</h2>
+<pre>curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
+echo "deb [signed-by=/usr/share/keyrings/apt-try.gpg] https://shuvo-halder.github.io/apt-try stable main" | sudo tee /etc/apt/sources.list.d/apt-try.list
+sudo apt update
+sudo apt install apt-try</pre>
+<h2>Use</h2>
+<pre>sudo apt-try install htop        # 7-day trial
+apt-try list                     # trials and days left
+sudo apt-try keep htop           # keep it permanently
+sudo apt-try extend htop --days 7</pre>
+<p>Source, issues and releases: <a href="https://github.com/shuvo-halder/apt-try">github.com/shuvo-halder/apt-try</a> · by Shuvo Halder, MIT license.</p>
+</body>
+</html>

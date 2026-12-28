@@ -91,6 +91,15 @@ doctor: OK - state, shield and timer are consistent.
 
 ## Install
 
+From the signed APT repository (Ubuntu/Debian/Kali):
+
+```bash
+curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
+echo "deb [signed-by=/usr/share/keyrings/apt-try.gpg] https://shuvo-halder.github.io/apt-try stable main" | sudo tee /etc/apt/sources.list.d/apt-try.list
+sudo apt update
+sudo apt install apt-try
+```
+
 From the .deb (GitHub Releases):
 
 ```bash
@@ -224,7 +233,7 @@ and `/var/lib/apt-try` manually if you want them gone).
 ## Roadmap
 
 - DNF/Zypper sister mode (`dnf-try`) sharing the state format
-- Signed APT repository (same GitHub Pages setup as willitboot)
+- ~~Signed APT repository~~ — done: https://shuvo-halder.github.io/apt-try/
 
 ## Contributing
 

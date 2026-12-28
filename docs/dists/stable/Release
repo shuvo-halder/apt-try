@@ -1,0 +1,17 @@
+Origin: apt-try
+Label: apt-try
+Suite: stable
+Codename: stable
+Architectures: all
+Components: main
+Description: apt-try APT repository - trial apt installs that auto-purge if you don't keep them
+Date: Mon, 28 Dec 2026 06:27:38 GMT
+MD5Sum:
+ abbe2939daf96b6b4308db716adde81f              818 main/binary-all/Packages
+ d3c7940736ba8e6382d65f3f37c3d142              546 main/binary-all/Packages.gz
+SHA1:
+ 4d7eae0b680c9a3a1b878cb1ccaff8c705101fc3              818 main/binary-all/Packages
+ fcaac2d4c9dd1b184b94ceadfda480e314177134              546 main/binary-all/Packages.gz
+SHA256:
+ ce9ca12e3fbbed7a504f71dab92a0f39ca5f33b020f3353a08ee80a098c95fd4              818 main/binary-all/Packages
+ 2560f390ec54402a73db937c9fb43a36bfbe3414615381a317e460c623019811              546 main/binary-all/Packages.gz
