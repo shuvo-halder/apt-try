@@ -20,12 +20,20 @@ jobs:
         run: |
           make deb
           dpkg-deb -c dist/*.deb
+          dpkg-deb -I dist/*.deb | grep -q postinst
       - name: Install .deb and smoke test
         if: matrix.python-version == '3.12'
         run: |
           sudo apt-get install -y ./dist/apt-try_*_all.deb
           apt-try --version
           sudo apt-try list
-          sudo apt-try install --days 1 --no-timer sl || true
-          sudo apt-try list
-          sudo apt-try remove --yes sl || true
+          sudo apt-try install --days 1 --no-timer sl
+          dpkg-query -W -f='${db:Status-Status}\n' sl | grep -qx installed
+          sudo apt-try list | grep -q sl
+          sudo apt-try remove --yes sl
+          if dpkg-query -W -f='${db:Status-Status}\n' sl 2>/dev/null | grep -qx installed; then
+            echo "FAIL: sl still installed after apt-try remove" >&2
+            exit 1
+          fi
+          dpkg-query -W -f='${db:Status-Status}\n' bash | grep -qx installed
+          sudo apt-try list | grep -q "No active trials"

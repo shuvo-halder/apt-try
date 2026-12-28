@@ -1,4 +1,4 @@
-.TH APT-TRY 1 "December 2026" "apt-try 0.3.2" "User Commands"
+.TH APT-TRY 1 "December 2026" "apt-try 0.4.0" "User Commands"
 .SH NAME
 apt-try \- trial apt installs that auto-purge if you don't keep them
 .SH SYNOPSIS
@@ -16,8 +16,11 @@ since, are never purged.
 .SH COMMANDS
 .TP
 .B install [\-\-days N] [\-\-no\-timer] [\-\-force] [\-\-rollback\-on\-fail] [\-\-dry\-run] [\-\-remove\-only] [\-\-allow\-removals] <pkg...>
-Trial-install packages. Essential/system packages are refused
-unless \-\-force. A partial install failure is recorded as a
+Trial-install packages (foreign architectures as name:arch, e.g.
+wine:i386, are tracked separately from the native package).
+Essential/system packages are refused unless \-\-force. If apt
+cannot locate a package, install and \-\-dry\-run show apt's error
+and exit non-zero. A partial install failure is recorded as a
 trial, or rolled back with \-\-rollback\-on\-fail.
 \-\-dry\-run previews the would-install set and installed size and
 installs nothing. \-\-remove\-only makes expiry remove packages
@@ -42,6 +45,10 @@ same-named service enabled). Hints never auto-keep a trial.
 .TP
 .B check [\-\-dry\-run] [\-\-yes]
 Purge expired trials. The timer runs this daily with \-\-yes.
+A broken dpkg state (dpkg \-\-audit) refuses the purge when trials
+have expired; with nothing expired, expiry warnings are still sent.
+The reverse-dependency guard counts hard dependencies only
+(Recommends/Suggests/Conflicts/Breaks/Replaces/Enhances excluded).
 Sends a 24h-before-expiry warning and after-purge notice if
 [notify] is configured. Notify/config errors only warn and never
 interrupt check; state is saved after each purged trial before
@@ -49,7 +56,8 @@ notifying. Config values may contain % (e.g. %20 in a webhook URL). Purge never 
 trial set (reverse-dependency and simulate guards).
 .TP
 .B remove [\-\-yes] <pkg>
-Purge a trial now.
+Purge a trial now. Refused while dpkg \-\-audit reports an
+inconsistent state.
 .TP
 .B history [\-n N]
 Show past install/keep/extend/expire/purge events (default last 20).
