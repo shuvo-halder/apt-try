@@ -1,3 +1,15 @@
+apt-try (0.4.1) unstable; urgency=low
+
+  * Low-severity fixes (#10, #11): escape percent signs in
+    apt-try-failure.service date format (%%FT%%TZ) so systemd
+    does not expand them as specifiers; doctor --fix rewrites
+    stale failure units.
+  * Record installed_at after install finishes and compare
+    "looks used" binary atime against it (legacy state falls
+    back to created).
+
+ -- Shuvo Halder <shuvo.halder1331@gmail.com>  Mon, 28 Dec 2026 16:05:00 +0600
+
 apt-try (0.4.0) unstable; urgency=medium
 
   * Medium-severity fixes (#5, #6, #7, #8, #9, #12):

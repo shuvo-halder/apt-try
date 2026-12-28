@@ -1,4 +1,4 @@
-.TH APT-TRY 1 "December 2026" "apt-try 0.4.0" "User Commands"
+.TH APT-TRY 1 "December 2026" "apt-try 0.4.1" "User Commands"
 .SH NAME
 apt-try \- trial apt installs that auto-purge if you don't keep them
 .SH SYNOPSIS
@@ -40,7 +40,7 @@ Extend a trial deadline.
 .TP
 .B list | status
 List active trials: days left, installed size, expiry mode, and
-advisory usage hints (binary accessed since the trial started, or a
+advisory usage hints (binary accessed since install finished, or a
 same-named service enabled). Hints never auto-keep a trial.
 .TP
 .B check [\-\-dry\-run] [\-\-yes]

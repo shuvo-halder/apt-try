@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1 — 2026-12-28
+
+Low-severity bug fixes:
+
+- **#10**: `apt-try-failure.service` now escapes the percent signs
+  in its `date -u +%%FT%%TZ` format, so systemd no longer expands
+  `%T` as the temporary-directory specifier and the failure log
+  gets a real UTC timestamp. `doctor --fix` detects and rewrites
+  stale failure units already written to disk.
+- **#11**: trials record `installed_at` (when installation
+  finished) and “looks used” hints compare binary access time
+  against it instead of the trial start, so atime set by dpkg
+  while unpacking no longer makes a fresh trial look used.
+  Legacy state without `installed_at` falls back to `created`.
+
 ## 0.4.0 — 2026-12-28
 
 Medium-severity bug fixes:

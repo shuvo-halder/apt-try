@@ -124,7 +124,7 @@ sudo apt install apt-try
 From the .deb (GitHub Releases):
 
 ```bash
-sudo apt install ./apt-try_0.4.0_all.deb
+sudo apt install ./apt-try_0.4.1_all.deb
 ```
 
 From source:
@@ -167,7 +167,7 @@ would-install set and installed size without installing anything.
 `install --remove-only` makes expiry `remove` instead of `purge`, so
 config files of the trial packages are kept. `list` shows each
 trial's installed size and advisory usage hints (binary accessed
-since the trial started, or a same-named service enabled) — hints
+since install finished, or a same-named service enabled) — hints
 only, apt-try never auto-keeps. Every install/keep/extend/expire/
 purge is appended to `/var/lib/apt-try/history.jsonl` (capped at 500
 events); `apt-try history` shows it. `apt-try doctor` reconciles
@@ -221,7 +221,7 @@ at your own risk.
 
 **I use the package every day — will apt-try notice?**
 `list` and the expiry warning show usage hints (binary accessed
-since trial start, same-named service enabled), but apt-try never
+since install finished, same-named service enabled), but apt-try never
 auto-keeps: silence still means purge. `keep` or `extend` it.
 
 **Config files I edited got deleted on expiry.**
@@ -267,7 +267,7 @@ and `/var/lib/apt-try` manually if you want them gone).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run tests with `make test`
-(62 tests, stubbed apt — no root or network needed).
+(64 tests, stubbed apt — no root or network needed).
 
 Ground rules: stdlib only, never purge anything outside the recorded
 install diff, manual mark always wins, clear errors over guessing.

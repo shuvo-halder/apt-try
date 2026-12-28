@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 HISTORY_CAP = 500
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$")
 NOTIFY_KEYS = {"email", "smtp_host", "smtp_port", "smtp_from",
@@ -49,6 +49,7 @@ class Context:
                  out=None, err=None, senders=None, config_path=None):
         self.root = Path(root)
         self.runner = runner or default_runner
+        self._fixed_now = now is not None or "APT_TRY_NOW" in os.environ
         self.now = now if now is not None else int(
             os.environ.get("APT_TRY_NOW", int(time.time())))
         self.confirm = confirm or self._confirm
@@ -80,6 +81,10 @@ class Context:
 
     def warn(self, *a):
         print(*a, file=self.err)
+
+    def current_time(self):
+        """Wall-clock now, unless tests pinned it with now/APT_TRY_NOW."""
+        return self.now if self._fixed_now else int(time.time())
 
     # --- locking / state -------------------------------------------------
     def lock(self):
@@ -115,6 +120,10 @@ class Context:
                     if (not isinstance(t[k], (int, float))
                             or isinstance(t[k], bool)):
                         raise ValueError(f"trial {k} is not a number")
+                if ("installed_at" in t and (
+                        not isinstance(t["installed_at"], (int, float))
+                        or isinstance(t["installed_at"], bool))):
+                    raise ValueError("trial installed_at is not a number")
                 if "days" in t and not isinstance(t["days"], int):
                     raise ValueError("trial days is not an integer")
                 if ("notified_expiring" in t and not isinstance(
@@ -234,16 +243,21 @@ class Context:
         """Heuristic 'looks used' signals for a trial. Advisory only:
         apt-try never auto-keeps based on these."""
         hints = []
+        # Compare against when installation finished, not when apt-try
+        # started: dpkg may set atime while unpacking, which would
+        # make every fresh trial look used. Legacy state has no
+        # installed_at, so fall back to created.
+        baseline = trial.get("installed_at", trial["created"])
         for pkg in trial["requested"]:
             base = pkg.split(":")[0]
             for sub in ("usr/bin", "usr/sbin", "bin", "sbin"):
                 binary = self.root / sub / base
                 try:
                     if binary.is_file() and \
-                            binary.stat().st_atime > trial["created"]:
+                            binary.stat().st_atime > baseline:
                         hints.append(
                             f"{base}: /{sub}/{base} accessed since "
-                            "trial started")
+                            "install finished")
                         break
                 except OSError:
                     pass
@@ -421,7 +435,7 @@ class Context:
                 "[Unit]\nDescription=apt-try: record check failure\n\n"
                 "[Service]\nType=oneshot\n"
                 "ExecStart=/bin/sh -c \"echo apt-try check FAILED "
-                "$(date -u +%FT%TZ) >> /var/log/apt-try.log\"\n")
+                "$(date -u +%%FT%%TZ) >> /var/log/apt-try.log\"\n")
             (unit_dir / "apt-try.timer").write_text(
                 "[Unit]\nDescription=Daily apt-try expiry check\n\n[Timer]\n"
                 "OnCalendar=daily\nRandomizedDelaySec=1h\nPersistent=true\n\n"
@@ -703,6 +717,7 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
     ctx.run(["apt-mark", "auto", "--"] + new, check=False)
     trial = {"id": uuid.uuid4().hex[:8], "requested": pkgs,
              "installed": new, "created": ctx.now,
+             "installed_at": ctx.current_time(),
              "deadline": ctx.now + days * 86400, "days": days,
              "notified_expiring": False, "remove_only": remove_only}
     if failed:
@@ -1169,6 +1184,19 @@ def cmd_doctor(ctx, fix=False, as_json=False):
         if missing_units and state["trials"]:
             issue("warn", "timer unit(s) missing: "
                   + ", ".join(missing_units), fixable=True)
+        failure_unit = unit_dir / "apt-try-failure.service"
+        stale_failure_unit = False
+        if failure_unit.exists():
+            try:
+                failure_text = failure_unit.read_text()
+            except OSError:
+                failure_text = ""
+            # Pre-0.4.1 units had unescaped %F/%T, which systemd
+            # expands as specifiers instead of passing to date(1).
+            stale_failure_unit = "%%FT%%TZ" not in failure_text
+        if stale_failure_unit and state["trials"]:
+            issue("warn", "apt-try-failure.service is stale "
+                  "(unescaped % in date format)", fixable=True)
         if fix:
             if dead:
                 state["trials"] = [t for t in state["trials"]
@@ -1179,7 +1207,7 @@ def cmd_doctor(ctx, fix=False, as_json=False):
             if shielded != {p for t in state["trials"]
                             for p in t["installed"]}:
                 fixed.append("rewrote NeverAutoRemove shield")
-            if missing_units and state["trials"]:
+            if (missing_units or stale_failure_unit) and state["trials"]:
                 ctx.install_timer()
                 fixed.append("rewrote timer units")
             if fixed:
