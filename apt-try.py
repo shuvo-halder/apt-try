@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 HISTORY_CAP = 500
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$")
 NOTIFY_KEYS = {"email", "smtp_host", "smtp_port", "smtp_from",
@@ -248,41 +248,49 @@ class Context:
             return self._config
         cfg = {"default_days": 7, "notify": {}}
         if self.config_path.exists():
-            parser = configparser.ConfigParser()
+            # interpolation=None: values may contain '%' (e.g. %20 in
+            # a webhook URL); configparser interpolation would raise
+            # InterpolationSyntaxError when the value is read.
+            parser = configparser.ConfigParser(interpolation=None)
             try:
                 parser.read(self.config_path)
-            except (configparser.Error, OSError) as e:
+                self._parse_config(parser, cfg)
+            except (configparser.Error, OSError, ValueError) as e:
+                # A config problem must never interrupt check/install.
                 self.warn(f"warning: ignoring bad config "
                           f"{self.config_path}: {e}")
-                self._config = cfg
-                return cfg
-            if parser.has_section("apt-try"):
-                raw = parser.get("apt-try", "default_days", fallback=None)
-                if raw is not None:
-                    try:
-                        days = int(raw)
-                        if days < 1:
-                            raise ValueError
-                        cfg["default_days"] = days
-                    except ValueError:
-                        self.warn(f"warning: [apt-try] default_days="
-                                  f"{raw!r} invalid; using 7")
-            if parser.has_section("notify"):
-                # Secrets (telegram token) live ONLY here, never on CLI.
-                for key, value in parser.items("notify"):
-                    if key not in NOTIFY_KEYS:
-                        self.warn(f"warning: unknown [notify] key {key!r} "
-                                  f"in {self.config_path}")
-                        continue
-                    cfg["notify"][key] = value.strip()
-                port = cfg["notify"].get("smtp_port")
-                if port is not None:
-                    try:
-                        int(port)
-                    except ValueError:
-                        self.warn(f"warning: [notify] smtp_port={port!r} "
-                                  "is not a number; using 25")
-                        cfg["notify"].pop("smtp_port", None)
+                cfg = {"default_days": 7, "notify": {}}
+        self._config = cfg
+        return cfg
+
+    def _parse_config(self, parser, cfg):
+        if parser.has_section("apt-try"):
+            raw = parser.get("apt-try", "default_days", fallback=None)
+            if raw is not None:
+                try:
+                    days = int(raw)
+                    if days < 1:
+                        raise ValueError
+                    cfg["default_days"] = days
+                except ValueError:
+                    self.warn(f"warning: [apt-try] default_days="
+                              f"{raw!r} invalid; using 7")
+        if parser.has_section("notify"):
+            # Secrets (telegram token) live ONLY here, never on CLI.
+            for key, value in parser.items("notify"):
+                if key not in NOTIFY_KEYS:
+                    self.warn(f"warning: unknown [notify] key {key!r} "
+                              f"in {self.config_path}")
+                    continue
+                cfg["notify"][key] = value.strip()
+            port = cfg["notify"].get("smtp_port")
+            if port is not None:
+                try:
+                    int(port)
+                except ValueError:
+                    self.warn(f"warning: [notify] smtp_port={port!r} "
+                              "is not a number; using 25")
+                    cfg["notify"].pop("smtp_port", None)
         self._config = cfg
         return cfg
 
@@ -299,7 +307,12 @@ class Context:
 
     def notify(self, subject, text, payload=None):
         """Send to configured channels; failures warn, never raise."""
-        cfg = self.load_config()["notify"]
+        try:
+            cfg = self.load_config()["notify"]
+        except Exception as e:  # config trouble must not break check
+            self.warn(f"warning: notify skipped (config error): {e}")
+            self.log(f"notify skipped (config error): {e}")
+            return []
         if not cfg:
             return []
         payload = dict(payload or {})
@@ -496,7 +509,8 @@ def validate_pkgs(pkgs):
 
 
 def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
-                rollback_on_fail=False, dry_run=False, remove_only=False):
+                rollback_on_fail=False, dry_run=False, remove_only=False,
+                allow_removals=False):
     pkgs = validate_pkgs(pkgs)
     if days is None:
         days = ctx.load_config()["default_days"]
@@ -506,29 +520,45 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
     state = ctx.load_state()
     before = ctx.installed_set()
     already = [p for p in pkgs if p in before]
-    planned = None
-    if not force or dry_run:
-        # Pre-flight: simulate, then refuse essential/system packages.
-        _, sim, _ = ctx.run(["apt-get", "install", "-y", "--simulate",
-                             "--"] + pkgs, check=False)
-        planned = sorted(set(parse_simulate(sim, "Inst")) | set(pkgs))
+    # Pre-flight simulate (always): essential guard + removal guard.
+    # apt-get install can REMOVE installed packages that conflict with
+    # the new one (e.g. exim4 vs postfix); a trial must never do that
+    # silently, and expiry does not bring the removed package back.
+    _, sim, _ = ctx.run(["apt-get", "install", "-y", "--simulate",
+                         "--"] + pkgs, check=False)
+    inst = set(parse_simulate(sim, "Inst"))
+    planned = sorted(inst | set(pkgs))
+    removals = sorted(set(parse_simulate(sim, ("Remv", "Purg")))
+                      - inst)
+    if not force:
         _, show, _ = ctx.run(["apt-cache", "show", "--"] + planned,
                              check=False)
         meta = parse_apt_cache_show(show)
         bad = [(p, essential_reason(p, meta)) for p in planned]
-        bad = [(p, r) for p, r in bad if r] if not force else []
+        bad = [(p, r) for p, r in bad if r]
         if bad:
             raise AptTryError(
                 "refusing trial of essential/system package(s): "
                 + ", ".join(f"{p} ({r})" for p, r in bad)
                 + " - purging these could break the system; "
                 "use --force if you really mean it")
+    if removals and not allow_removals and not dry_run:
+        raise AptTryError(
+            "refusing trial: installing " + ", ".join(pkgs)
+            + " would REMOVE existing package(s): "
+            + ", ".join(removals)
+            + " - expiry would not bring them back; "
+            "use --allow-removals if you really mean it")
     if dry_run:
         would = [p for p in (planned or pkgs) if p not in before]
         if not would:
             ctx.print("[dry-run] Nothing new would be installed "
                       "(already present: "
                       + ", ".join(already or pkgs) + ").")
+            if removals:
+                ctx.print("[dry-run] WARNING: would REMOVE existing "
+                          "package(s): " + ", ".join(removals)
+                          + " (refused without --allow-removals)")
             return 0
         _, show, _ = ctx.run(["apt-cache", "show", "--"] + would,
                              check=False)
@@ -546,10 +576,24 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
         if already:
             ctx.print("[dry-run] Already installed (not in trial): "
                       + ", ".join(already))
+        if removals:
+            ctx.print("[dry-run] WARNING: would REMOVE existing "
+                      "package(s): " + ", ".join(removals)
+                      + " (refused without --allow-removals; "
+                      "expiry would not bring them back)")
         ctx.print("[dry-run] Nothing installed, no trial recorded.")
         return 0
-    rc, out, err = ctx.run(["apt-get", "install", "-y", "--"] + pkgs,
-                           check=False)
+    if removals and allow_removals:
+        ctx.warn("warning: --allow-removals: installing "
+                 + ", ".join(pkgs) + " will REMOVE existing "
+                 "package(s): " + ", ".join(removals)
+                 + " (expiry will not bring them back)")
+    install_cmd = ["apt-get", "install", "-y"]
+    if not allow_removals:
+        # Second safeguard behind the simulate check: apt itself
+        # refuses if the install would remove anything.
+        install_cmd.append("--no-remove")
+    rc, out, err = ctx.run(install_cmd + ["--"] + pkgs, check=False)
     after = ctx.installed_set()
     new = sorted(after - before)
     failed = rc != 0
@@ -580,12 +624,16 @@ def cmd_install(ctx, pkgs, days=None, no_timer=False, force=False,
              "notified_expiring": False, "remove_only": remove_only}
     if failed:
         trial["partial"] = True
+    if removals and allow_removals:
+        trial["allowed_removals"] = removals
     state["trials"].append(trial)
     ctx.save_state(state)
     ctx.record_history("install", trial=trial["id"], requested=pkgs,
                        installed=new, days=days,
                        deadline=trial["deadline"],
-                       remove_only=remove_only, partial=failed)
+                       remove_only=remove_only, partial=failed,
+                       allowed_removals=removals
+                       if allow_removals else [])
     ctx.sync_never_autoremove(state)
     if not no_timer:
         ctx.install_timer()
@@ -845,6 +893,16 @@ def purge_trial(ctx, state, trial, dry_run=False, yes=False):
 def cmd_check(ctx, dry_run=False, yes=False):
     state = ctx.load_state()
     ctx.log("check started" + (" (dry-run)" if dry_run else ""))
+
+    def safe_notify(subject, text, payload):
+        # Notify/config errors warn only; they must never interrupt
+        # check or leave purged trials in the state file.
+        try:
+            ctx.notify(subject, text, payload)
+        except Exception as e:
+            ctx.warn(f"warning: notify failed: {e}")
+            ctx.log(f"notify failed: {e}")
+
     # 24h-before-expiry warning, once per trial.
     changed = False
     for t in state["trials"]:
@@ -860,23 +918,21 @@ def cmd_check(ctx, dry_run=False, yes=False):
             if hints:
                 text += " Looks used: " + "; ".join(hints) + "."
             if not dry_run:
-                ctx.notify(f"trial expiring: {', '.join(t['requested'])}",
-                           text, {"event": "expiring", "trial": t["id"]})
+                safe_notify(
+                    f"trial expiring: {', '.join(t['requested'])}",
+                    text, {"event": "expiring", "trial": t["id"]})
                 t["notified_expiring"] = True
                 changed = True
             ctx.print(text)
+    if changed and not dry_run:
+        ctx.save_state(state)
     expired = [t for t in state["trials"] if t["deadline"] <= ctx.now]
     if not expired:
         ctx.print("No expired trials.")
-        if changed and not dry_run:
-            ctx.save_state(state)
         ctx.log("check finished: no expired trials")
         return 0
-    remaining, failures = [], 0
-    for t in state["trials"]:
-        if t not in expired:
-            remaining.append(t)
-            continue
+    failures = 0
+    for t in expired:
         hints = ctx.usage_hints(t)
         if hints:
             ctx.print(f"Trial {t['id']} looks used: "
@@ -895,27 +951,27 @@ def cmd_check(ctx, dry_run=False, yes=False):
             failures += 1
             ctx.warn(f"warning: trial {t['id']} purge failed: {e}")
             ctx.log(f"trial {t['id']} purge FAILED: {e}")
-            remaining.append(t)
             continue
-        if purged is None:  # user declined
-            remaining.append(t)
-        elif not dry_run:
-            ctx.notify(
-                f"trial purged: {', '.join(t['requested'])}",
-                f"apt-try purged expired trial {t['id']} "
-                f"({', '.join(t['requested'])}): "
-                f"{', '.join(purged) or '(nothing)'}"
-                + (f". Protected/kept: {', '.join(protected)}"
-                   if protected else ""),
-                {"event": "purged", "trial": t["id"]})
-    if not dry_run:
-        state["trials"] = remaining
+        if purged is None or dry_run:  # declined / preview: keep trial
+            continue
+        # Save state after EACH purged trial, BEFORE notifying, so a
+        # notify/config crash can never leave a purged trial recorded
+        # (or block the remaining expired trials).
+        state["trials"] = [x for x in state["trials"]
+                           if x["id"] != t["id"]]
         ctx.save_state(state)
         ctx.sync_never_autoremove(state)
+        safe_notify(
+            f"trial purged: {', '.join(t['requested'])}",
+            f"apt-try purged expired trial {t['id']} "
+            f"({', '.join(t['requested'])}): "
+            f"{', '.join(purged) or '(nothing)'}"
+            + (f". Protected/kept: {', '.join(protected)}"
+               if protected else ""),
+            {"event": "purged", "trial": t["id"]})
     ctx.log(f"check finished: {len(expired) - failures} purged, "
             f"{failures} failed")
     return 1 if failures else 0
-
 
 def cmd_remove(ctx, pkg, yes=False):
     pkg = validate_pkgs([pkg])[0]
@@ -1043,7 +1099,10 @@ def main(argv=None, ctx=None):
     ap.add_argument("--version", action="version",
                     version=f"apt-try {__version__}")
     ap.add_argument("--root", default="/", metavar="PATH",
-                    help="operate on a mounted rootfs / fixture instead of /")
+                    help="fixture/read-only root for state files; "
+                    "mutating commands refuse --root != / (apt/dpkg "
+                    "would still target the host) unless "
+                    "APT_TRY_FIXTURE=1")
     ap.add_argument("--json", action="store_true",
                     help="JSON output (list/status/history/doctor)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1059,6 +1118,10 @@ def main(argv=None, ctx=None):
                    help="preview would-install set + size, install nothing")
     p.add_argument("--remove-only", action="store_true",
                    help="on expiry remove packages but keep config files")
+    p.add_argument("--allow-removals", action="store_true",
+                   help="allow the trial install to remove existing "
+                   "conflicting packages (refused by default; expiry "
+                   "does not bring them back)")
     p.add_argument("pkgs", nargs="+")
     p = sub.add_parser("keep", help="keep trial packages permanently")
     p.add_argument("pkgs", nargs="+")
@@ -1084,6 +1147,21 @@ def main(argv=None, ctx=None):
     args = ap.parse_args(argv)
 
     ctx = ctx or Context(root=args.root)
+    # --root only redirects apt-try's own files (state/shield/timer);
+    # apt-get/apt-mark/dpkg have no root option here and would still
+    # install/purge on the HOST. Refuse package-changing commands
+    # against a non-/ root; read-only list/history/doctor are fine.
+    # Tests opt in explicitly with APT_TRY_FIXTURE=1.
+    if (args.cmd in ("install", "keep", "extend", "check", "remove")
+            and os.path.abspath(str(ctx.root)) != "/"
+            and os.environ.get("APT_TRY_FIXTURE") != "1"):
+        print(f"apt-try: error: --root {ctx.root} refused for "
+              f"'{args.cmd}': apt/dpkg would still target the host, "
+              "not that rootfs. --root is a test-fixture/read-only "
+              "option (list/history/doctor); set APT_TRY_FIXTURE=1 "
+              "only for fixture tests with a stubbed apt.",
+              file=ctx.err)
+        return 2
     mutating = args.cmd in ("keep", "extend", "check", "remove") or \
         (args.cmd == "install" and not args.dry_run) or \
         (args.cmd == "doctor" and args.fix)
@@ -1091,7 +1169,7 @@ def main(argv=None, ctx=None):
             and not os.environ.get("APT_TRY_STATE")):
         if shutil.which("sudo") and not os.environ.get("APT_TRY_NO_SUDO"):
             os.execvp("sudo", ["sudo", sys.argv[0]] + sys.argv[1:])
-        print("apt-try: root required (run with sudo)", file=sys.stderr)
+        print("apt-try: root required (run with sudo)", file=ctx.err)
         return 2
     try:
         if mutating:
@@ -1101,7 +1179,8 @@ def main(argv=None, ctx=None):
                                no_timer=args.no_timer, force=args.force,
                                rollback_on_fail=args.rollback_on_fail,
                                dry_run=args.dry_run,
-                               remove_only=args.remove_only)
+                               remove_only=args.remove_only,
+                               allow_removals=args.allow_removals)
         if args.cmd == "keep":
             return cmd_keep(ctx, args.pkgs)
         if args.cmd == "extend":
@@ -1118,7 +1197,7 @@ def main(argv=None, ctx=None):
         if args.cmd == "doctor":
             return cmd_doctor(ctx, fix=args.fix, as_json=args.json)
     except AptTryError as e:
-        print(f"apt-try: error: {e}", file=sys.stderr)
+        print(f"apt-try: error: {e}", file=ctx.err)
         return 2
     return 0
 

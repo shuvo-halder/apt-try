@@ -1,13 +1,13 @@
 Package: apt-try
-Version: 0.3.1
+Version: 0.3.2
 Architecture: all
 Maintainer: Shuvo Halder <shuvo.halder1331@gmail.com>
 Depends: python3 (>= 3.8), apt, dpkg
-Filename: pool/main/a/apt-try/apt-try_0.3.1_all.deb
-Size: 21814
-MD5sum: 380a376eac116679f7832f2c51e5cefe
-SHA1: 6ca92636f74ff9195cac0cc9aa0b664a07d8d4d4
-SHA256: 7f687973f92efd6bc3cb7ba7e9efe70fdfcd3566efd8ff65fa681aeaf91b1b30
+Filename: pool/main/a/apt-try/apt-try_0.3.2_all.deb
+Size: 23742
+MD5sum: 9ab6775b6cf6a2aecb0e48b9a16c0ec4
+SHA1: 610c5d318c3b7eb5b1f5fb117996eb91275e9d66
+SHA256: e9d386c15f78fe355860b97358e5baeeb87ccfc6318762126dc4a640e9a8606e
 Section: admin
 Priority: optional
 Homepage: https://github.com/shuvo-halder/apt-try

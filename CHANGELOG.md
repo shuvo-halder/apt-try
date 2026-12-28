@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.2 — 2026-12-28
+
+High-severity bug fixes:
+
+- **#2**: `--root PATH` no longer pretends to operate on a mounted
+  rootfs. Mutating commands (`install`/`keep`/`extend`/`check`/
+  `remove`) refuse `--root != /` because apt/dpkg would still
+  target the host; read-only `list`/`history`/`doctor` may use it,
+  and tests opt in with `APT_TRY_FIXTURE=1`.
+- **#3**: trial installs that would silently remove existing
+  conflicting packages (e.g. exim4 vs postfix) are refused with
+  the packages listed; `--dry-run` shows them, `--allow-removals`
+  overrides (recorded in state/history), and real installs pass
+  `--no-remove` to apt as a second safeguard.
+- **#4**: `%` in `/etc/apt-try.conf` values (e.g. `%20` in a
+  webhook URL) no longer crashes `check`
+  (`ConfigParser(interpolation=None)`); state is saved after each
+  purged trial before notifying, and notify/config errors warn
+  only, never interrupting `check`.
+
 ## 0.3.1 — 2026-12-28
 
 Critical purge-safety fixes:

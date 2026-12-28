@@ -32,6 +32,7 @@ class StubRunner:
         self.sizes = {"htop": 200, "libnl-3-200": 824,
                       "nginx": 1024, "nginx-common": 512}
         self.services_enabled = set()
+        self.install_removals = []  # existing pkgs install would remove
 
     def __call__(self, cmd):
         self.calls.append(cmd)
@@ -76,7 +77,8 @@ class StubRunner:
         if cmd[:2] == ["apt-get", "install"]:
             pkgs = [p for p in cmd[3:] if not p.startswith("-")]
             if "--simulate" in cmd:
-                lines = []
+                lines = [f"Remv {p} [1.0]"
+                         for p in self.install_removals]
                 for p in pkgs:
                     if p not in self.installed:
                         lines.append(f"Inst {p} (1.0 Debian:stable [amd64])")
@@ -84,6 +86,12 @@ class StubRunner:
                         if d not in self.installed:
                             lines.append(f"Inst {d} (1.0 Debian:stable [amd64])")
                 return 0, "\n".join(lines) + "\n", ""
+            if "--no-remove" in cmd and self.install_removals:
+                return 100, "", ("E: Packages need to be removed but "
+                                 "--no-remove is set")
+            for p in self.install_removals:
+                self.installed.discard(p)
+                self.manual.discard(p)
             for p in pkgs:
                 self.installed.add(p)
                 self.manual.add(p)
@@ -540,6 +548,114 @@ class AptTryTest(unittest.TestCase):
         apt_try.cmd_doctor(self.ctx, as_json=True)
         data = json.loads(self.out.getvalue())
         self.assertIn("issues", data)
+
+    # --- v0.3.2 high bugs #2 #3 #4 -------------------------------------
+    def test_root_refused_for_mutating_allowed_readonly(self):
+        # --root != / : apt/dpkg would target the host, refuse.
+        for argv in (["install", "htop"], ["keep", "htop"],
+                     ["extend", "htop", "--days", "1"],
+                     ["check", "--yes"], ["remove", "htop"]):
+            self.err.truncate(0); self.err.seek(0)
+            rc = apt_try.main(argv, ctx=self.ctx)
+            self.assertEqual(rc, 2, argv)
+            self.assertIn("APT_TRY_FIXTURE", self.err.getvalue())
+        self.assertNotIn("htop", self.stub.installed)
+        # read-only commands allowed under --root
+        self.assertEqual(apt_try.main(["list"], ctx=self.ctx), 0)
+        self.assertEqual(apt_try.main(["history"], ctx=self.ctx), 0)
+        self.assertEqual(apt_try.main(["doctor"], ctx=self.ctx), 0)
+
+    def test_root_fixture_env_allows_mutating(self):
+        os.environ["APT_TRY_FIXTURE"] = "1"
+        try:
+            rc = apt_try.main(["install", "--no-timer", "htop"],
+                              ctx=self.ctx)
+        finally:
+            del os.environ["APT_TRY_FIXTURE"]
+        self.assertEqual(rc, 0)
+        self.assertIn("htop", self.stub.installed)
+        self.assertEqual(len(self.ctx.load_state()["trials"]), 1)
+
+    def test_install_refuses_removing_existing(self):
+        self.stub.installed.add("postfix")
+        self.stub.manual.add("postfix")
+        self.stub.install_removals = ["postfix"]
+        with self.assertRaises(apt_try.AptTryError) as cm:
+            apt_try.cmd_install(self.ctx, ["htop"], no_timer=True)
+        self.assertIn("postfix", str(cm.exception))
+        self.assertIn("--allow-removals", str(cm.exception))
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertIn("postfix", self.stub.installed)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+
+    def test_install_dry_run_shows_removals(self):
+        self.stub.installed.add("postfix")
+        self.stub.install_removals = ["postfix"]
+        rc = apt_try.cmd_install(self.ctx, ["htop"], no_timer=True,
+                                 dry_run=True)
+        self.assertEqual(rc, 0)
+        out = self.out.getvalue()
+        self.assertIn("would REMOVE existing", out)
+        self.assertIn("postfix", out)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertIn("postfix", self.stub.installed)
+
+    def test_install_allow_removals_recorded(self):
+        self.stub.installed.add("postfix")
+        self.stub.manual.add("postfix")
+        self.stub.install_removals = ["postfix"]
+        rc = apt_try.cmd_install(self.ctx, ["htop"], no_timer=True,
+                                 allow_removals=True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("postfix", self.stub.installed)
+        t = self.ctx.load_state()["trials"][0]
+        self.assertEqual(t["allowed_removals"], ["postfix"])
+        hist = self.ctx.load_history()
+        self.assertEqual(hist[-1]["allowed_removals"], ["postfix"])
+        self.assertIn("will REMOVE", self.err.getvalue())
+
+    def test_install_no_remove_safeguard_passed(self):
+        self.install_htop()
+        real = [c for c in self.stub.calls
+                if c[:2] == ["apt-get", "install"]
+                and "--simulate" not in c]
+        self.assertTrue(real)
+        self.assertIn("--no-remove", real[-1])
+
+    def test_config_percent_webhook_check_completes(self):
+        sent = []
+        self.ctx.senders = {"webhook": sent.append}
+        conf = self.root / "etc/apt-try.conf"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text("[notify]\n"
+                        "webhook_url = https://example.com/a%20b\n")
+        self.assertEqual(self.ctx.load_config()["notify"]["webhook_url"],
+                         "https://example.com/a%20b")
+        self.install_htop(days=7)
+        self.ctx.now = NOW + 8 * 86400
+        rc = apt_try.cmd_check(self.ctx, yes=True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+        self.assertEqual([p["event"] for p in sent], ["purged"])
+
+    def test_notify_failure_does_not_block_check(self):
+        def boom(payload):
+            raise RuntimeError("webhook exploded")
+        self.ctx.senders = {"webhook": boom}
+        conf = self.root / "etc/apt-try.conf"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text("[notify]\n"
+                        "webhook_url = https://example.com/a%20b\n")
+        self.install_htop()
+        apt_try.cmd_install(self.ctx, ["nginx"], no_timer=True)
+        self.ctx.now = NOW + 8 * 86400
+        rc = apt_try.cmd_check(self.ctx, yes=True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("htop", self.stub.installed)
+        self.assertNotIn("nginx", self.stub.installed)  # 2nd processed
+        self.assertEqual(self.ctx.load_state()["trials"], [])
+        self.assertIn("notify", self.err.getvalue())
 
 
 if __name__ == "__main__":

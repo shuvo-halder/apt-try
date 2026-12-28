@@ -21,7 +21,7 @@ _apt-try() {
         'doctor:check state/shield/timer consistency'
     )
     _arguments -C \
-        '--root[operate on a mounted rootfs]:path:_files -/' \
+        '--root[fixture/read-only root; mutating commands refuse != /]:path:_files -/' \
         '--json[JSON output]' \
         '--version[show version]' \
         '--help[show help]' \
@@ -41,6 +41,7 @@ _apt-try() {
                         '--rollback-on-fail[purge partial install on failure]' \
                         '--dry-run[preview would-install set and size]' \
                         '--remove-only[keep config files on expiry]' \
+                        '--allow-removals[allow removing existing conflicting packages]' \
                         '*:package:_deb_packages avail'
                     ;;
                 keep)

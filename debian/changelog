@@ -1,3 +1,17 @@
+apt-try (0.3.2) unstable; urgency=high
+
+  * High-severity fixes (#2, #3, #4): mutating commands refuse
+    --root != / (apt/dpkg would target the host; APT_TRY_FIXTURE=1
+    for tests, read-only list/history/doctor allowed).
+  * Trial installs that would remove existing conflicting packages
+    are refused and listed (--dry-run shows them, --allow-removals
+    overrides and is recorded; --no-remove passed to apt).
+  * '%' in config values no longer crashes check
+    (interpolation=None); state saved after each purged trial
+    before notifying; notify/config errors warn only.
+
+ -- Shuvo Halder <shuvo.halder1331@gmail.com>  Mon, 28 Dec 2026 14:43:00 +0600
+
 apt-try (0.3.1) unstable; urgency=high
 
   * Critical purge-safety fixes (#13, #1): simulate guard accepts

@@ -73,6 +73,12 @@ doctor: OK - state, shield and timer are consistent.
 - **Keep keeps deps**: `apt-try keep <pkg>` keeps the whole trial
   set (dependency attribution inside one install diff is ambiguous;
   this also resolves virtual package names to their provider).
+- **No silent removals**: if installing the trial would remove an
+  existing conflicting package (e.g. exim4 vs postfix), the install
+  is refused and the packages are listed (`--dry-run` shows them
+  too). `--allow-removals` overrides, recorded in state/history;
+  expiry does not bring removed packages back. Real installs also
+  pass `--no-remove` to apt as a second safeguard.
 - **Essential guard**: trials of `Essential: yes`, `Priority:
   required`, or kernel/init/boot packages are refused unless
   `--force`.
@@ -103,7 +109,7 @@ sudo apt install apt-try
 From the .deb (GitHub Releases):
 
 ```bash
-sudo apt install ./apt-try_0.3.1_all.deb
+sudo apt install ./apt-try_0.3.2_all.deb
 ```
 
 From source:
@@ -122,7 +128,7 @@ Ubuntu/Debian/Kali and derivatives.
 apt-try [--root PATH] [--json] <command>
 
   install [--days N] [--no-timer] [--force] [--rollback-on-fail]
-          [--dry-run] [--remove-only] <pkg...>
+          [--dry-run] [--remove-only] [--allow-removals] <pkg...>
   keep <pkg...>                              keep permanently (mark manual)
   extend [--days N | --until YYYY-MM-DD] <pkg>
   list | status                              trials, days left, size, usage hints
@@ -133,8 +139,11 @@ apt-try [--root PATH] [--json] <command>
 ```
 
 Mutating commands need root; apt-try re-execs itself with `sudo` if
-needed. `--root PATH` operates on a mounted rootfs/fixture (state and
-timer units go under that root) — used by the tests and rescue work.
+needed. `--root PATH` only redirects apt-try's own files (state,
+shield, timer units) — apt/dpkg would still target the host, so
+mutating commands (`install`/`keep`/`extend`/`check`/`remove`)
+refuse `--root != /`. Read-only `list`/`history`/`doctor` may use
+it; tests opt in with `APT_TRY_FIXTURE=1` (stubbed apt only).
 `APT_TRY_STATE` overrides the state file path.
 
 `apt-try --json list` prints machine-readable trials (also
@@ -170,7 +179,10 @@ email = you@example.com
 With `[notify]` set, `check` sends a warning 24 hours before a
 trial expires (once per trial) and a notice after purging, via
 email (SMTP), webhook JSON POST, and/or Telegram. Notification
-failures only warn. The timer service logs to `/var/log/apt-try.log`
+failures only warn — a notify/config problem never interrupts
+`check`, and state is saved after each purged trial before
+notifying. Config values may contain `%` (e.g. `%20` in a webhook
+URL). The timer service logs to `/var/log/apt-try.log`
 and has an `OnFailure=` unit that records check failures there.
 
 ## FAQ
@@ -238,7 +250,7 @@ and `/var/lib/apt-try` manually if you want them gone).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run tests with `make test`
-(44 tests, stubbed apt — no root or network needed).
+(52 tests, stubbed apt — no root or network needed).
 
 Ground rules: stdlib only, never purge anything outside the recorded
 install diff, manual mark always wins, clear errors over guessing.
