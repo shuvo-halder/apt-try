@@ -17,7 +17,7 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="apt-try — Trial apt installs that auto-purge">
 <meta name="twitter:description" content="Expiry dates for apt trial installs on Ubuntu, Debian and Kali. Signed APT repository, safety guards, MIT license.">
-<meta name="theme-color" content="#07152E">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307152E'/%3E%3Cpath d='M18 44 32 16l14 28h-9l-5-11-5 11z' fill='%2300D4FF'/%3E%3C/svg%3E">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"apt-try","applicationCategory":"DeveloperApplication","operatingSystem":"Ubuntu, Debian, Kali Linux","softwareVersion":"0.3.1","description":"Trial apt installs that auto-purge if you don't keep them. Every trial gets an expiry date; a daily systemd timer purges expired trials and the dependencies they pulled in.","url":"https://shuvo-halder.github.io/apt-try/","downloadUrl":"https://github.com/shuvo-halder/apt-try/releases","author":{"@type":"Person","name":"Shuvo Halder","url":"https://github.com/shuvo-halder"},"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
@@ -33,20 +33,20 @@
 ]}
 </script>
 <style>
-:root{--bg:#07152E;--bg2:#0B1F42;--card:#0E2650;--line:#1D3A6E;--blue:#087BFF;--cyan:#00D4FF;--text:#EAF2FF;--muted:#A9BEDD;--code:#04101F;--ok:#2EE6A8;--warn:#FFC857}
+:root{--bg:#ffffff;--bg2:#f1f5fb;--card:#f8fafd;--line:#dbe4f0;--blue:#087BFF;--cyan:#0090c8;--text:#16233a;--muted:#4a5a72;--code:#0d1b2e;--ok:#0a8a5f;--warn:#b97a00}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;background:linear-gradient(180deg,var(--bg) 0,#050E20 100%);color:var(--text);line-height:1.65}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;background:var(--bg);color:var(--text);line-height:1.65}
 a{color:var(--cyan)}a:hover{color:#7FE7FF}
 :focus-visible{outline:3px solid var(--cyan);outline-offset:2px;border-radius:4px}
 .skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:12px;background:var(--cyan);color:#02101F;padding:8px 14px;z-index:99;font-weight:700}
-nav{position:sticky;top:0;z-index:50;background:rgba(7,21,46,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.95);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 nav .wrap{display:flex;align-items:center;gap:18px;padding:10px 20px;max-width:1080px;margin:auto;flex-wrap:wrap}
-.logo{font-weight:800;font-size:1.15rem;color:#fff;text-decoration:none;display:flex;gap:9px;align-items:center}
+.logo{font-weight:800;font-size:1.15rem;color:var(--text);text-decoration:none;display:flex;gap:9px;align-items:center}
 .logo svg{width:28px;height:28px}
 nav ul{display:flex;gap:4px;list-style:none;margin:0 0 0 auto;padding:0;flex-wrap:wrap}
 nav ul a{color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:8px;font-size:.93rem}
-nav ul a:hover{background:var(--card);color:#fff}
+nav ul a:hover{background:var(--bg2);color:var(--blue)}
 main{max-width:1080px;margin:auto;padding:0 20px 70px}
 .hero{text-align:center;padding:64px 10px 44px}
 .badge{display:inline-block;border:1px solid var(--blue);color:var(--cyan);border-radius:999px;padding:3px 14px;font-size:.85rem;font-weight:600}
@@ -54,12 +54,12 @@ h1{font-size:clamp(2.4rem,6vw,4rem);margin:16px 0 6px;line-height:1.08}
 h1 .grad{background:linear-gradient(90deg,var(--blue),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
 .tag{font-size:clamp(1.05rem,2.4vw,1.3rem);color:var(--muted);max-width:720px;margin:10px auto 26px}
 h2{font-size:1.75rem;margin:54px 0 14px;padding-top:14px;border-top:1px solid var(--line)}
-h3{font-size:1.15rem;margin:26px 0 8px;color:#fff}
+h3{font-size:1.15rem;margin:26px 0 8px;color:var(--text)}
 p,li{color:var(--muted)}strong{color:var(--text)}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--card);padding:1px 6px;border-radius:5px;color:#BFE9FF;font-size:.92em}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--card);padding:1px 6px;border-radius:5px;color:#0b5cad;font-size:.92em}
 .code{position:relative;background:var(--code);border:1px solid var(--line);border-radius:12px;margin:14px 0;text-align:left}
 .code pre{margin:0;padding:16px 18px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9rem;line-height:1.55;color:#D6E9FF}
-.code pre code{background:none;padding:0;color:inherit}
+.code pre{color:#d6e9ff}.code pre code{background:none;padding:0;color:inherit}
 .copy{position:absolute;top:8px;right:8px;background:var(--card);color:var(--cyan);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer;font-size:.82rem;font-weight:600}
 .copy:hover{background:var(--blue);color:#fff}
 .hero .code{max-width:760px;margin:0 auto}
@@ -69,7 +69,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
 .btn.ghost{border:1px solid var(--line);color:var(--cyan)}
 .stats{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:30px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 20px;min-width:140px}
-.stat b{display:block;font-size:1.3rem;color:#fff}.stat span{color:var(--muted);font-size:.85rem}
+.stat b{display:block;font-size:1.3rem;color:var(--text)}.stat span{color:var(--muted);font-size:.85rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:18px 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
 .card h3{margin-top:0}.card p{margin:0}
@@ -79,9 +79,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
 .steps li::before{counter-increment:step;content:counter(step);position:absolute;left:18px;top:16px;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#02101F;font-weight:800;display:flex;align-items:center;justify-content:center}
 table{width:100%;border-collapse:collapse;margin:16px 0;font-size:.95rem;display:block;overflow-x:auto}
 th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
-th{background:var(--bg2);color:#fff}td{color:var(--muted)}td:first-child{white-space:nowrap}
+th{background:var(--bg2);color:var(--text)}td{color:var(--muted)}td:first-child{white-space:nowrap}
 details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:10px 0}
-summary{cursor:pointer;font-weight:700;color:#fff}
+summary{cursor:pointer;font-weight:700;color:var(--text)}
 details p{margin:10px 0 4px}
 .note{border-left:4px solid var(--warn);background:rgba(255,200,87,.08);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0}
 .note p{margin:0}
