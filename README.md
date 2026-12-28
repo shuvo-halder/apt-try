@@ -32,8 +32,9 @@ timer.
    `APT::NeverAutoRemove` shield (`/etc/apt/apt.conf.d/99apt-try`)
    protects them from a stray `apt autoremove` before the deadline.
 3. A daily systemd timer (`apt-try.timer`) runs `apt-try check --yes`.
-4. On expiry, apt-try purges the recorded set and runs
-   `apt-get autoremove --purge`.
+4. On expiry, apt-try purges only the recorded set. It never runs a
+   system-wide `apt-get autoremove`, so pre-existing autoremovable
+   packages outside the trial are untouched.
 
 ## Sample session
 
@@ -93,7 +94,7 @@ doctor: OK - state, shield and timer are consistent.
 From the .deb (GitHub Releases):
 
 ```bash
-sudo apt install ./apt-try_0.3.0_all.deb
+sudo apt install ./apt-try_0.3.1_all.deb
 ```
 
 From source:
