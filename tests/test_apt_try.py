@@ -800,5 +800,47 @@ class AptTryTest(unittest.TestCase):
         self.assertIn("bash", ci)  # pre-existing survivor assert
 
 
+    # --- v0.4.1 low bugs #10 #11 -------------------------------------
+    def test_failure_unit_percent_escaped_and_doctor_rewrites_stale(self):
+        apt_try.cmd_install(self.ctx, ["htop"], no_timer=False)
+        unit = self.root / "etc/systemd/system/apt-try-failure.service"
+        text = unit.read_text()
+        self.assertIn("date -u +%%FT%%TZ", text)
+        self.assertNotIn("date -u +%F", text)
+        # Simulate a pre-0.4.1 unit already on disk: doctor --fix
+        # must rewrite it, not only create missing units.
+        unit.write_text(text.replace("%%FT%%TZ", "%FT%TZ"))
+        self.assertEqual(apt_try.cmd_doctor(self.ctx), 1)
+        self.assertEqual(apt_try.cmd_doctor(self.ctx, fix=True), 0)
+        fixed = unit.read_text()
+        self.assertIn("date -u +%%FT%%TZ", fixed)
+        self.assertNotIn("date -u +%F", fixed)
+        self.assertEqual(apt_try.cmd_doctor(self.ctx), 0)
+
+    def test_usage_hint_uses_installed_at_not_created(self):
+        self.install_htop()
+        trial = self.ctx.load_state()["trials"][0]
+        self.assertIn("installed_at", trial)
+        # Installation finished an hour after apt-try started; dpkg
+        # unpacking may have set atime in between.
+        trial["installed_at"] = NOW + 3600
+        bindir = self.root / "usr/bin"
+        bindir.mkdir(parents=True)
+        binary = bindir / "htop"
+        binary.write_text("#!/bin/sh\n")
+        os.utime(binary, (NOW + 1800, NOW + 1800))
+        hints = self.ctx.usage_hints(trial)
+        self.assertFalse(any("accessed" in h for h in hints))
+        os.utime(binary, (NOW + 7200, NOW + 7200))
+        hints = self.ctx.usage_hints(trial)
+        self.assertTrue(any("accessed since install finished" in h
+                            for h in hints))
+        # Legacy state without installed_at falls back to created.
+        del trial["installed_at"]
+        os.utime(binary, (NOW + 1800, NOW + 1800))
+        hints = self.ctx.usage_hints(trial)
+        self.assertTrue(any("accessed" in h for h in hints))
+
+
 if __name__ == "__main__":
     unittest.main()

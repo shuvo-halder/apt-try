@@ -1,6 +1,6 @@
 PREFIX ?= /usr
 DESTDIR ?=
-VERSION := 0.4.0
+VERSION := 0.4.1
 .PHONY: all test install uninstall deb clean
 all:
 	@echo "apt-try $(VERSION) - run 'make test', 'make install' or 'make deb'"

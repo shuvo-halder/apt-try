@@ -20,7 +20,7 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307152E'/%3E%3Cpath d='M18 44 32 16l14 28h-9l-5-11-5 11z' fill='%2300D4FF'/%3E%3C/svg%3E">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"apt-try","applicationCategory":"DeveloperApplication","operatingSystem":"Ubuntu, Debian, Kali Linux","softwareVersion":"0.4.0","description":"Trial apt installs that auto-purge if you don't keep them. Every trial gets an expiry date; a daily systemd timer purges expired trials and the dependencies they pulled in.","url":"https://shuvo-halder.github.io/apt-try/","downloadUrl":"https://github.com/shuvo-halder/apt-try/releases","author":{"@type":"Person","name":"Shuvo Halder","url":"https://github.com/shuvo-halder"},"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"apt-try","applicationCategory":"DeveloperApplication","operatingSystem":"Ubuntu, Debian, Kali Linux","softwareVersion":"0.4.1","description":"Trial apt installs that auto-purge if you don't keep them. Every trial gets an expiry date; a daily systemd timer purges expired trials and the dependencies they pulled in.","url":"https://shuvo-halder.github.io/apt-try/","downloadUrl":"https://github.com/shuvo-halder/apt-try/releases","author":{"@type":"Person","name":"Shuvo Halder","url":"https://github.com/shuvo-halder"},"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
@@ -102,7 +102,7 @@ footer a{margin:0 10px}
 </nav>
 <main id="main">
 <header class="hero" id="top">
-<span class="badge">v0.4.0 · Ubuntu · Debian · Kali · MIT</span>
+<span class="badge">v0.4.1 · Ubuntu · Debian · Kali · MIT</span>
 <h1>Trial apt installs<br>that <span class="grad">auto-purge</span></h1>
 <p class="tag">You install a package “just to try it”. Three months later it is still there, with all its dependencies, and you no longer remember why. <strong>apt-try gives every trial an expiry date.</strong></p>
 <div class="code"><button class="copy" data-copy="hero-cmd" aria-label="Copy install commands">Copy</button><pre id="hero-cmd"><code>curl -fsSL https://shuvo-halder.github.io/apt-try/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/apt-try.gpg
@@ -151,8 +151,8 @@ echo "deb [signed-by=/usr/share/keyrings/apt-try.gpg] https://shuvo-halder.githu
 sudo apt update
 sudo apt install apt-try</code></pre></div>
 <h3>2. .deb from GitHub Releases</h3>
-<div class="code"><button class="copy" data-copy="install-deb" aria-label="Copy deb install command">Copy</button><pre id="install-deb"><code># download apt-try_0.4.0_all.deb from https://github.com/shuvo-halder/apt-try/releases
-sudo apt install ./apt-try_0.4.0_all.deb</code></pre></div>
+<div class="code"><button class="copy" data-copy="install-deb" aria-label="Copy deb install command">Copy</button><pre id="install-deb"><code># download apt-try_0.4.1_all.deb from https://github.com/shuvo-halder/apt-try/releases
+sudo apt install ./apt-try_0.4.1_all.deb</code></pre></div>
 <h3>3. From source</h3>
 <div class="code"><button class="copy" data-copy="install-src" aria-label="Copy source install commands">Copy</button><pre id="install-src"><code>git clone https://github.com/shuvo-halder/apt-try
 cd apt-try &amp;&amp; sudo make install</code></pre></div>
@@ -188,7 +188,7 @@ doctor: OK - state, shield and timer are consistent.</code></pre></div>
 <tr><td><code>install [--days N] [--no-timer] [--force] [--rollback-on-fail] [--dry-run] [--remove-only] &lt;pkg...&gt;</code></td><td>Trial-install packages (default 7 days). <code>--dry-run</code> previews the would-install set and size, installing nothing. <code>--remove-only</code> keeps config files on expiry. <code>--rollback-on-fail</code> purges a partial install immediately instead of recording it. Essential packages are refused unless <code>--force</code>.</td></tr>
 <tr><td><code>keep &lt;pkg...&gt;</code></td><td>Keep trial packages permanently (mark manual). Keeping a requested package keeps its whole trial set, dependencies included.</td></tr>
 <tr><td><code>extend [--days N | --until YYYY-MM-DD] &lt;pkg&gt;</code></td><td>Push a trial deadline out, by days or to a date.</td></tr>
-<tr><td><code>list | status</code></td><td>Active trials: days left, installed size, expiry mode, advisory usage hints (binary accessed since the trial started, or a same-named service enabled). Hints never auto-keep.</td></tr>
+<tr><td><code>list | status</code></td><td>Active trials: days left, installed size, expiry mode, advisory usage hints (binary accessed since install finished, or a same-named service enabled). Hints never auto-keep.</td></tr>
 <tr><td><code>check [--dry-run] [--yes]</code></td><td>Purge expired trials — the timer runs this daily with <code>--yes</code>. <code>--dry-run</code> shows the purge set without touching anything. Sends the 24h warning / after-purge notice if <code>[notify]</code> is configured.</td></tr>
 <tr><td><code>remove [--yes] &lt;pkg&gt;</code></td><td>Purge a trial now, before its deadline.</td></tr>
 <tr><td><code>history [-n N]</code></td><td>Past install/keep/extend/expire/purge events (default last 20), from <code>/var/lib/apt-try/history.jsonl</code> (capped at 500 events).</td></tr>
@@ -241,7 +241,7 @@ email = you@example.com
 <details><summary>Why was my trial refused as “essential”?</summary>
 <p>Trials of <code>Essential: yes</code>, <code>Priority: required</code>, or kernel/init/boot packages (linux-image, systemd, grub, …) are refused because purging them on expiry could break the system. <code>--force</code> overrides, at your own risk.</p></details>
 <details><summary>I use the package every day — will apt-try notice?</summary>
-<p><code>list</code> and the expiry warning show usage hints (binary accessed since trial start, same-named service enabled), but apt-try never auto-keeps: silence still means purge. <code>keep</code> or <code>extend</code> it.</p></details>
+<p><code>list</code> and the expiry warning show usage hints (binary accessed since install finished, same-named service enabled), but apt-try never auto-keeps: silence still means purge. <code>keep</code> or <code>extend</code> it.</p></details>
 <details><summary>Config files I edited got deleted on expiry.</summary>
 <p>Default expiry is <code>purge</code> — that is the point of a clean trial. Use <code>install --remove-only</code> for trials whose configs you want kept, or <code>keep</code> the package.</p></details>
 <details><summary>How do I uninstall apt-try?</summary>
@@ -255,6 +255,11 @@ sudo apt purge apt-try     # also deletes state, history, config, log</code></pr
 
 <section id="changelog" aria-labelledby="changelog-h">
 <h2 id="changelog-h">Changelog</h2>
+<h3>0.4.1 — 2026-12-28 · low bug fixes</h3>
+<ul>
+<li>Failure unit timestamp fixed: percent signs in the <code>date</code> format are escaped (<code>%%FT%%TZ</code>) so systemd no longer expands them as specifiers; <code>doctor --fix</code> rewrites stale units already on disk.</li>
+<li>“Looks used” hints compare binary access time against when installation finished (<code>installed_at</code>), not when apt-try started, so dpkg unpacking no longer makes fresh trials look used.</li>
+</ul>
 <h3>0.4.0 — 2026-12-28 · medium bug fixes</h3>
 <ul>
 <li>Reverse-dependency guard counts hard dependencies only (<code>--no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances</code>).</li>
@@ -292,7 +297,7 @@ sudo apt purge apt-try     # also deletes state, history, config, log</code></pr
 <a href="https://github.com/shuvo-halder/apt-try/issues">Issues</a>·
 <a href="https://github.com/shuvo-halder/willitboot">willitboot</a>
 </p>
-<p>apt-try v0.4.0 · MIT license · by Shuvo Halder · Trial apt installs that auto-purge if you don't keep them.</p>
+<p>apt-try v0.4.1 · MIT license · by Shuvo Halder · Trial apt installs that auto-purge if you don't keep them.</p>
 </footer>
 <script>
 document.querySelectorAll('.copy').forEach(function(btn){
